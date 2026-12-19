@@ -126,7 +126,7 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   async function external(url: string) { try { await Linking.openURL(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
   function partnerPayload(): PartnerPayload | null {
     if (selected) return { isExistingUser: true, existingUserId: selected.id, nombre: selected.nombre, apellido: selected.apellido };
-    if (firstName.trim() && lastName.trim() && whatsapp.trim()) return { isExistingUser: false, nombre: firstName.trim(), apellido: lastName.trim(), telefono: whatsapp.trim(), ...(newTelegram.trim() ? { telegramUsername: newTelegram.trim() } : {}) };
+    if (partnerTab === 'new' && firstName.trim() && lastName.trim() && whatsapp.trim()) return { isExistingUser: false, nombre: firstName.trim(), apellido: lastName.trim(), telefono: whatsapp.trim(), ...(newTelegram.trim() ? { telegramUsername: newTelegram.trim() } : {}) };
     return null;
   }
   function submitPartner() {
@@ -166,22 +166,18 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   async function shareTelegram() { const url = shareUrl(); if (url) await external(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(t.shareMessage)}`); }
 
   function partnerForm() {
-    // addPartnerNow (completar una inscripción SOLO_* ya existente) llama a .../add-partner: para un
-    // compañero NUEVO (sin cuenta) ese endpoint usa el flujo legado PARTNER_INVITED por token de email
-    // (addPartnerToSoloRegistration, rama "else" — no el registro inmediato de LFPT-0687 que sí usa
-    // .../register). Como esta pantalla nunca pide el email del compañero, ese flujo no podría
-    // completarse jamás: la pestaña "compañero nuevo" solo se ofrece en el registro inicial.
+    // LFPT-0687: add-partner supports existing and new partners without email confirmation.
     return <View style={s.card}>
       <Text style={s.sectionTitle}>{addingPartner ? t.addPartnerTitle : t.modeHasPartner}</Text>
       {selected && <View style={[s.candidateRow, s.candidateSelected]}>
         <Text style={s.fact}>{selected.nombreCompleto}</Text>
         <TouchableOpacity accessibilityRole="button" onPress={() => setSelected(null)}><Text style={s.link}>✕</Text></TouchableOpacity>
       </View>}
-      {!addingPartner && <View style={s.tabRow}>
-        <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: partnerTab === 'existing' }} onPress={() => setPartnerTab('existing')} style={[s.tab, partnerTab === 'existing' && s.tabActive]}><Text style={[s.tabText, partnerTab === 'existing' && s.tabTextActive]}>{t.searchLabel}</Text></TouchableOpacity>
-        <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: partnerTab === 'new' }} onPress={() => setPartnerTab('new')} style={[s.tab, partnerTab === 'new' && s.tabActive]}><Text style={[s.tabText, partnerTab === 'new' && s.tabTextActive]}>{t.orNewPartner}</Text></TouchableOpacity>
+      {<View style={s.tabRow}>
+        <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: partnerTab === 'existing' }} onPress={() => { setPartnerTab('existing'); setSelected(null); setAccepted(false); }} style={[s.tab, partnerTab === 'existing' && s.tabActive]}><Text style={[s.tabText, partnerTab === 'existing' && s.tabTextActive]}>{t.searchLabel}</Text></TouchableOpacity>
+        <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: partnerTab === 'new' }} onPress={() => { setPartnerTab('new'); setSelected(null); setAccepted(false); }} style={[s.tab, partnerTab === 'new' && s.tabActive]}><Text style={[s.tabText, partnerTab === 'new' && s.tabTextActive]}>{t.orNewPartner}</Text></TouchableOpacity>
       </View>}
-      {(partnerTab === 'existing' || addingPartner) && <>
+      {partnerTab === 'existing' && <>
         <TextInput accessibilityLabel={t.searchLabel} value={query} onChangeText={value => { setQuery(value); setSelected(null); }} editable={!busy} style={s.input} placeholder={t.searchPlaceholder} />
         {searching && <Text style={s.body}>{t.searching}</Text>}
         {!searching && query.trim().length >= 2 && candidates.length === 0 && <Text style={searchError ? s.error : s.body}>{searchError ? t.searchError : t.noResults}</Text>}
@@ -189,9 +185,8 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
           <Text style={s.fact}>{candidate.nombreCompleto}</Text>
           {selected?.id === candidate.id ? <Text style={s.link}>✓</Text> : <Text style={s.link}>{t.selectPartner}</Text>}
         </TouchableOpacity>)}
-        {addingPartner && <Text style={s.hint}>{t.addPartnerSearchOnlyHint}</Text>}
       </>}
-      {!addingPartner && partnerTab === 'new' && <>
+      {partnerTab === 'new' && <>
         <Text style={s.label}>{t.firstName}</Text><TextInput accessibilityLabel={t.firstName} value={firstName} onChangeText={value => { setFirstName(value); searchNewPartnerField('firstName', value); }} editable={!busy} style={s.input} />
         <Text style={s.label}>{t.lastName}</Text><TextInput accessibilityLabel={t.lastName} value={lastName} onChangeText={value => { setLastName(value); searchNewPartnerField('lastName', value); }} editable={!busy} style={s.input} />
         <Text style={s.label}>{t.whatsapp}</Text><TextInput accessibilityLabel={t.whatsapp} keyboardType="phone-pad" value={whatsapp} onChangeText={value => { setWhatsapp(value); searchNewPartnerField('whatsapp', value); }} editable={!busy} style={s.input} placeholder="+54…" />
