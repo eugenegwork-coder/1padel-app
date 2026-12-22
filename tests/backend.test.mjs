@@ -31,3 +31,21 @@ test('read-only local proxy is explicit and never used by native/LAN hosts', () 
   assert.equal(backend.resolveBackend({ platform: 'web', webOrigin: 'http://localhost:8081', localScheduleProxy: true }).scheduleBaseUrl, '');
   for (const platform of ['ios', 'android', 'web']) assert.equal(backend.resolveBackend({ platform, webOrigin: 'http://192.168.0.2:8081', localScheduleProxy: true }).scheduleBaseUrl, 'https://1-padel.com');
 });
+
+
+test('device preview requires explicit non-production HTTPS API and isolates sessions', () => {
+  for (const apiBaseUrl of [undefined, '', 'https://1-padel.com', 'https://1-padel.com:444', 'https://www.1-padel.com.', 'https://epadel.org', 'https://www.epadel.org', 'http://test.example.test', 'https://test.example.test/path']) {
+    assert.throws(() => backend.resolveBackend({ apiBaseUrl, devicePreview: true }));
+  }
+  const c = backend.resolveBackend({ apiBaseUrl: 'https://test.example.test', devicePreview: true, platform: 'web', webOrigin: 'http://localhost:8081', localScheduleProxy: true });
+  assert.equal(c.devicePreview, true);
+  assert.equal(c.scheduleBaseUrl, 'https://test.example.test');
+  assert.notEqual(c.sessionKey, 'onepadel.refresh.v1');
+  assert.equal(c.googleAvailable, false);
+});
+
+test('device preview links stay on the exact dedicated HTTPS origin', () => {
+  const origin = 'https://test.example.test';
+  assert(backend.previewLinkAllowed(origin + '/torneo/1', origin));
+  for (const url of ['https://1-padel.com/torneo/1', 'https://wa.me/', 'https://t.me/', 'https://evil.test/', 'http://test.example.test/', 'https://user@test.example.test/', 'bad']) assert(!backend.previewLinkAllowed(url, origin));
+});

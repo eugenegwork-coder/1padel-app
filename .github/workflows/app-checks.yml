@@ -23,8 +23,26 @@ jobs:
       - run: pnpm build:all
         env:
           EXPO_NO_TELEMETRY: '1'
+      - name: Validate separate iOS preview target and export
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_PUBLIC_DEVICE_PREVIEW: '1'
+          EXPO_PUBLIC_API_BASE_URL: https://preview.invalid
+        run: |
+          pnpm exec expo config --type introspect --json > /tmp/ios-preview-config.json
+          node -e "const c=require('/tmp/ios-preview-config.json'); if(c.name !== '1-Padel TEST' || c.ios.bundleIdentifier !== 'com.onepadel.app.preview' || c.updates.enabled !== false) process.exit(1)"
+          pnpm exec expo export --clear --platform ios --no-bytecode --output-dir dist-device-preview
+          node --input-type=module -e "import fs from 'node:fs'; const dir='dist-device-preview/_expo/static/js/ios'; const text=fs.readFileSync(dir+'/'+fs.readdirSync(dir).find(n=>n.endsWith('.js')), 'utf8'); if(!/devicePreview:(!0|true),apiBaseUrl:\"https:\/\/preview\.invalid\"/.test(text)) throw Error('Preview bundle does not contain the isolated runtime config')"
+      - name: Verify normal iOS bundle after preview (Metro cache isolation)
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_PUBLIC_API_BASE_URL: https://1-padel.com
+        run: |
+          pnpm exec expo export --platform ios --no-bytecode --output-dir dist-prod-js
+          node --input-type=module -e "import fs from 'node:fs'; const dir='dist-prod-js/_expo/static/js/ios'; const text=fs.readFileSync(dir+'/'+fs.readdirSync(dir).find(n=>n.endsWith('.js')), 'utf8'); if(text.includes('preview.invalid') || !/devicePreview:(!1|false),apiBaseUrl:\"https:\/\/1-padel\.com\"/.test(text)) throw Error('Production bundle contains stale preview configuration')"
       - uses: actions/upload-artifact@v4
         with:
           name: app-export
           path: dist/
           retention-days: 14
+

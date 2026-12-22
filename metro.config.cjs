@@ -1,8 +1,14 @@
 const { getDefaultConfig } = require('expo/metro-config');
+const { createHash } = require('node:crypto');
 const { resolveBackend } = require('./config/backend.cjs');
 
 const config = getDefaultConfig(__dirname);
-const upstream = resolveBackend({ apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL }).apiBaseUrl;
+const devicePreview = process.env.EXPO_PUBLIC_DEVICE_PREVIEW === '1';
+const upstream = resolveBackend({ apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL, devicePreview }).apiBaseUrl;
+// Expo's inlined public variables must never be reused between preview and production exports.
+config.cacheVersion = (config.cacheVersion || '1') + '-' + createHash('sha256')
+  .update(JSON.stringify([devicePreview, process.env.EXPO_PUBLIC_API_BASE_URL || '']))
+  .digest('hex');
 
 // Только чтение расписания. Куки/токены браузера на внешний сервер не передаются.
 config.server.enhanceMiddleware = (middleware) => async (request, response, next) => {
@@ -29,3 +35,4 @@ config.server.enhanceMiddleware = (middleware) => async (request, response, next
 };
 
 module.exports = config;
+

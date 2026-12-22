@@ -1,5 +1,6 @@
+import { openAppUrl, runtimeConfig } from './runtimeConfig';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import type { Language } from './schedule';
 import { eventDate, eventPrice } from './schedule';
 import { AuthError, PlayerRequestError } from './auth';
@@ -131,7 +132,7 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   if (needLevel) errorText = t.needLevel;
   if (error instanceof PlayerRequestError && !needLevel && !needContact) errorText = error.detail || t.rejected;
 
-  async function external(url: string) { try { await Linking.openURL(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
+  async function external(url: string) { try { await openAppUrl(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
   function partnerPayload(): PartnerPayload | null {
     return buildPartnerPayload(partnerTab, selected, { firstName, lastName, whatsapp, telegram: newTelegram });
   }
@@ -271,7 +272,7 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
           const started = version.current;
           void perform(async () => { await booking.saveContact({ telefono: phone, telegramUsername: telegram }); const next = await booking.load(tournamentId); if (started === version.current) { setSnapshot(next); setAccepted(false); setPhone(''); setTelegram(''); } });
         }} /></View>}
-        {needLevel && <View style={s.notice}><Text style={s.body}>{t.needLevel}</Text><Button secondary title={t.profile} onPress={() => void external('https://1-padel.com/perfil')} /></View>}
+        {needLevel && <View style={s.notice}><Text style={s.body}>{t.needLevel}</Text><Button secondary title={t.profile} onPress={() => void external(runtimeConfig.apiBaseUrl + '/perfil')} /></View>}
         {pair && open && !needContact && !needLevel && error?.code !== 'EXISTING' && (mode !== null || addingPartner) && <>
           {termsUnavailable ? <View style={s.notice}><Text accessibilityRole="alert" style={s.error}>{t.termsUnavailable}</Text><Button secondary title={t.retry} disabled={busy} onPress={() => void check()} /></View>
             : hasTerms && terms ? <View style={s.card}>

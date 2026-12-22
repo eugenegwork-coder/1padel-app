@@ -1,5 +1,6 @@
+import { openAppUrl } from './runtimeConfig';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { Language } from './schedule';
 import { eventDate } from './schedule';
 import { AuthError, PlayerRequestError } from './auth';
@@ -63,7 +64,7 @@ export default function CancelBookingPanel({ tournamentId, booking, language, on
   if (error?.code === 'FORBIDDEN') errorText = t.forbidden;
   if (error?.code === 'REVIEW_REQUIRED') errorText = t.review;
   if (error instanceof PlayerRequestError) errorText = error.detail || t.cancelRejected;
-  async function external(url: string) { try { await Linking.openURL(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
+  async function external(url: string) { try { await openAppUrl(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
   return <View style={s.panel}>
     <View style={s.top}><Text accessibilityRole="header" style={s.title}>{t.cancelTitle}</Text>
       <TouchableOpacity accessibilityRole="button" onPress={onClose} style={s.closeBtn}><Text style={s.link}>✕</Text></TouchableOpacity></View>
@@ -119,3 +120,4 @@ const s = StyleSheet.create({
   button: { flex: 1, backgroundColor: c.orange, minHeight: 44, borderRadius: 11, padding: 10, alignItems: 'center', justifyContent: 'center' }, buttonText: { color: c.white, fontSize: 13, lineHeight: 19, fontWeight: '800', textAlign: 'center' },
   secondary: { backgroundColor: c.white, borderWidth: 1, borderColor: c.line }, secondaryText: { color: c.ink }, disabled: { opacity: 0.4 },
 });
+
