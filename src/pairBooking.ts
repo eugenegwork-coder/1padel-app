@@ -32,6 +32,20 @@ export type PairSnapshot = { event: PublicTournament; registration: MyRegistrati
 // cuyo tipo está cerrado a esos dos únicos valores.
 export type PairReceipt = { status: string; waitlistPosition: number | null; existing: boolean };
 export type PartnerCandidate = { id: number; nombre: string; apellido: string; nombreCompleto: string };
+// Shared by the form and unit tests; an existing player is selected by ID.
+export function buildPartnerPayload(
+  tab: 'existing' | 'new',
+  selected: PartnerCandidate | null,
+  draft: { firstName: string; lastName: string; whatsapp: string; telegram: string },
+): PartnerPayload | null {
+  if (selected) return { isExistingUser: true, existingUserId: selected.id, nombre: selected.nombre, apellido: selected.apellido };
+  if (tab !== 'new') return null;
+  const nombre = draft.firstName.trim(), apellido = draft.lastName.trim(), telefono = draft.whatsapp.trim();
+  const telegramUsername = draft.telegram.trim();
+  if (!nombre || !apellido || !telefono) return null;
+  return { isExistingUser: false, nombre, apellido, telefono, ...(telegramUsername ? { telegramUsername } : {}) };
+}
+
 export type LookingForPartnerEntry = { registrationId: number; playerName: string; nivel: string | null };
 
 export function isPairAmericanoEvent(event: PublicTournament) {
