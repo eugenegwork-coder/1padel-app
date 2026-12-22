@@ -108,3 +108,50 @@ test('addPartner sends new guest phone and optional Telegram, without email or a
     assert.deepEqual(JSON.parse(call.init.body), partner);
   }
 });
+
+test('GET pair-terms accepts explicit 204 without JSON and sends the private bearer token', async () => {
+  const f = fixture(() => new Response(null, { status: 204 }));
+  await f.client.login(player.email, 'test-only-password');
+  assert.equal(await f.client.pairTerms(42), null);
+  const call = f.calls.at(-1);
+  assert.equal(call.url, 'https://1-padel.com/api/tournaments/double/42/pair-terms');
+  assert.equal(call.init.method, 'GET');
+  assert.equal(call.init.headers.Authorization, 'Bearer test-access');
+  assert.equal(call.init.body, undefined);
+  assert.equal(call.init.credentials, 'omit');
+});
+test('offer GET returns JSON, but HTTP 404 or JSON null cannot activate the old contract', async () => {
+  const offer = { token: 'example', version: 2 };
+  const f = fixture(() => json(offer)); await f.client.login(player.email, 'test-only-password');
+  assert.deepEqual(await f.client.pairTerms(42), offer);
+  for (const reply of [() => json(null), () => json({}, 404)]) {
+    const g = fixture(reply); await g.client.login(player.email, 'test-only-password');
+    await assert.rejects(g.client.pairTerms(42), { code: 'UNAVAILABLE' });
+  }
+});
+test('offer GET preserves 204 semantics after token refresh', async () => {
+  let reads = 0;
+  const f = fixture(() => ++reads === 1 ? json({}, 401) : new Response(null, { status: 204 }));
+  await f.client.login(player.email, 'test-only-password');
+  assert.equal(await f.client.pairTerms(42), null);
+  assert.equal(reads, 2);
+});
+test('pair register and add-partner serialize the reviewed token without a separate acceptance POST', async () => {
+  const f = fixture(() => json({ success: true, status: 'CONFIRMED' })); await f.client.login(player.email, 'test-only-password');
+  const body = { isExistingUser: false, nombre: 'Ana', apellido: 'Gomez', telefono: '+5491111111111', pairTermsToken: 'reviewed-token' };
+  for (const method of ['registerPair', 'addPartner']) {
+    const before = f.calls.length;
+    await f.client[method](42, body);
+    assert.equal(f.calls.length, before + 1);
+    assert.deepEqual(JSON.parse(f.calls.at(-1).init.body), body);
+  }
+});
+test('a 409 from either pair mutation requires a new review and is not replayed, including problem+json', async () => {
+  for (const method of ['registerPair', 'addPartner']) {
+    const f = fixture(() => new Response(JSON.stringify({ detail: 'PAIR_TERMS_CHANGED' }), { status: 409, headers: { 'Content-Type': 'application/problem+json' } }));
+    await f.client.login(player.email, 'test-only-password');
+    const before = f.calls.length;
+    await assert.rejects(f.client[method](42, { isExistingUser: true, existingUserId: 9, nombre: 'Ana', apellido: 'Gomez', pairTermsToken: 'stale' }), { code: 'PAIR_TERMS_CHANGED' });
+    assert.equal(f.calls.length, before + 1);
+  }
+});
