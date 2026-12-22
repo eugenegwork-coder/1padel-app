@@ -1,0 +1,59 @@
+name: Isolated pair registration integration
+on:
+  pull_request:
+    paths:
+      - 'src/auth.ts'
+      - 'src/pairBooking.ts'
+      - 'scripts/preview-pair-integration.mjs'
+      - '.github/workflows/pair-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pair-integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  pair-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mobile
+      - uses: actions/checkout@v4
+        with:
+          repository: UstinKO/padel-core-service
+          ref: f5f96421279ea2e8c0e65d56c7461fd6001785e0
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare isolated preview
+        working-directory: backend
+        run: |
+          python3 automation/ui-preview/preview.py init --port 18114
+          # Only the disposable checkout is changed, never a production configuration.
+          sed -i '/SPRING_PROFILES_ACTIVE: preview/a\      APP_PAIR_TERMS_ENABLED: "true"' automation/ui-preview/compose.yml
+          python3 automation/ui-preview/preview.py config
+      - name: Build the pinned backend
+        working-directory: backend
+        run: ./mvnw -B -DskipTests package
+      - name: Start preview with separate PostgreSQL and Mailpit
+        working-directory: backend
+        run: |
+          python3 automation/ui-preview/preview.py build --built-jar
+          python3 automation/ui-preview/preview.py up
+      - name: Test mobile client against real synthetic registrations
+        run: node mobile/scripts/preview-pair-integration.mjs backend
+      - name: Stop only this preview
+        if: always()
+        working-directory: backend
+        run: |
+          if test -f automation/ui-preview/runtime/state.json; then
+            python3 automation/ui-preview/preview.py stop
+          fi
