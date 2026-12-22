@@ -5,7 +5,7 @@ import { eventDate, eventPrice } from './schedule';
 import { AuthError, PlayerRequestError } from './auth';
 import type { PartnerPayload } from './auth';
 import {
-  BookingError, bookingQuote, cancellationDeadline, isPairAmericanoEvent, createPairBooking,
+  BookingError, bookingQuote, cancellationDeadline, isPairAmericanoEvent, createPairBooking, buildPartnerPayload,
 } from './pairBooking';
 import type { PairSnapshot, PairReceipt, PartnerCandidate, LookingForPartnerEntry } from './pairBooking';
 import { pairCopy } from './pairCopy';
@@ -66,7 +66,7 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
     }, 400);
   }
   function selectNewPartnerSuggestion(candidate: PartnerCandidate) {
-    setSelected(candidate); setFirstName(''); setLastName(''); setWhatsapp(''); setNewTelegram('');
+    setSelected(candidate); setAccepted(false); setFirstName(''); setLastName(''); setWhatsapp(''); setNewTelegram('');
     clearNewPartnerSuggestions();
   }
   function problem(value: unknown) {
@@ -125,9 +125,7 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
 
   async function external(url: string) { try { await Linking.openURL(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
   function partnerPayload(): PartnerPayload | null {
-    if (selected) return { isExistingUser: true, existingUserId: selected.id, nombre: selected.nombre, apellido: selected.apellido };
-    if (partnerTab === 'new' && firstName.trim() && lastName.trim() && whatsapp.trim()) return { isExistingUser: false, nombre: firstName.trim(), apellido: lastName.trim(), telefono: whatsapp.trim(), ...(newTelegram.trim() ? { telegramUsername: newTelegram.trim() } : {}) };
-    return null;
+    return buildPartnerPayload(partnerTab, selected, { firstName, lastName, whatsapp, telegram: newTelegram });
   }
   function submitPartner() {
     const partner = partnerPayload();
@@ -171,26 +169,26 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
       <Text style={s.sectionTitle}>{addingPartner ? t.addPartnerTitle : t.modeHasPartner}</Text>
       {selected && <View style={[s.candidateRow, s.candidateSelected]}>
         <Text style={s.fact}>{selected.nombreCompleto}</Text>
-        <TouchableOpacity accessibilityRole="button" onPress={() => setSelected(null)}><Text style={s.link}>✕</Text></TouchableOpacity>
+        <TouchableOpacity accessibilityRole="button" onPress={() => { setSelected(null); setAccepted(false); }}><Text style={s.link}>✕</Text></TouchableOpacity>
       </View>}
       {<View style={s.tabRow}>
         <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: partnerTab === 'existing' }} onPress={() => { setPartnerTab('existing'); setSelected(null); setAccepted(false); }} style={[s.tab, partnerTab === 'existing' && s.tabActive]}><Text style={[s.tabText, partnerTab === 'existing' && s.tabTextActive]}>{t.searchLabel}</Text></TouchableOpacity>
         <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: partnerTab === 'new' }} onPress={() => { setPartnerTab('new'); setSelected(null); setAccepted(false); }} style={[s.tab, partnerTab === 'new' && s.tabActive]}><Text style={[s.tabText, partnerTab === 'new' && s.tabTextActive]}>{t.orNewPartner}</Text></TouchableOpacity>
       </View>}
       {partnerTab === 'existing' && <>
-        <TextInput accessibilityLabel={t.searchLabel} value={query} onChangeText={value => { setQuery(value); setSelected(null); }} editable={!busy} style={s.input} placeholder={t.searchPlaceholder} />
+        <TextInput accessibilityLabel={t.searchLabel} value={query} onChangeText={value => { setQuery(value); setSelected(null); setAccepted(false); }} editable={!busy} style={s.input} placeholder={t.searchPlaceholder} />
         {searching && <Text style={s.body}>{t.searching}</Text>}
         {!searching && query.trim().length >= 2 && candidates.length === 0 && <Text style={searchError ? s.error : s.body}>{searchError ? t.searchError : t.noResults}</Text>}
-        {candidates.map(candidate => <TouchableOpacity key={candidate.id} accessibilityRole="button" onPress={() => setSelected(candidate)} style={[s.candidateRow, selected?.id === candidate.id && s.candidateSelected]}>
+        {candidates.map(candidate => <TouchableOpacity key={candidate.id} accessibilityRole="button" onPress={() => { setSelected(candidate); setAccepted(false); }} style={[s.candidateRow, selected?.id === candidate.id && s.candidateSelected]}>
           <Text style={s.fact}>{candidate.nombreCompleto}</Text>
           {selected?.id === candidate.id ? <Text style={s.link}>✓</Text> : <Text style={s.link}>{t.selectPartner}</Text>}
         </TouchableOpacity>)}
       </>}
       {partnerTab === 'new' && <>
-        <Text style={s.label}>{t.firstName}</Text><TextInput accessibilityLabel={t.firstName} value={firstName} onChangeText={value => { setFirstName(value); searchNewPartnerField('firstName', value); }} editable={!busy} style={s.input} />
-        <Text style={s.label}>{t.lastName}</Text><TextInput accessibilityLabel={t.lastName} value={lastName} onChangeText={value => { setLastName(value); searchNewPartnerField('lastName', value); }} editable={!busy} style={s.input} />
-        <Text style={s.label}>{t.whatsapp}</Text><TextInput accessibilityLabel={t.whatsapp} keyboardType="phone-pad" value={whatsapp} onChangeText={value => { setWhatsapp(value); searchNewPartnerField('whatsapp', value); }} editable={!busy} style={s.input} placeholder="+54…" />
-        <Text style={s.label}>{t.telegramOptional}</Text><TextInput accessibilityLabel={t.telegramOptional} autoCapitalize="none" autoCorrect={false} value={newTelegram} onChangeText={value => { setNewTelegram(value); searchNewPartnerField('telegram', value); }} editable={!busy} style={s.input} placeholder="@username" />
+        <Text style={s.label}>{t.firstName}</Text><TextInput accessibilityLabel={t.firstName} value={firstName} onChangeText={value => { setFirstName(value); setSelected(null); setAccepted(false); searchNewPartnerField('firstName', value); }} editable={!busy} style={s.input} />
+        <Text style={s.label}>{t.lastName}</Text><TextInput accessibilityLabel={t.lastName} value={lastName} onChangeText={value => { setLastName(value); setSelected(null); setAccepted(false); searchNewPartnerField('lastName', value); }} editable={!busy} style={s.input} />
+        <Text style={s.label}>{t.whatsapp}</Text><TextInput accessibilityLabel={t.whatsapp} keyboardType="phone-pad" value={whatsapp} onChangeText={value => { setWhatsapp(value); setSelected(null); setAccepted(false); searchNewPartnerField('whatsapp', value); }} editable={!busy} style={s.input} placeholder="+54…" />
+        <Text style={s.label}>{t.telegramOptional}</Text><TextInput accessibilityLabel={t.telegramOptional} autoCapitalize="none" autoCorrect={false} value={newTelegram} onChangeText={value => { setNewTelegram(value); setSelected(null); setAccepted(false); searchNewPartnerField('telegram', value); }} editable={!busy} style={s.input} placeholder="@username" />
         {newPartnerSearchError && <Text style={s.error}>{t.searchError}</Text>}
         {!newPartnerSearchError && newPartnerSuggestions().length > 0 && <View style={s.card}>
           <Text style={s.hint}>{t.newPartnerSuggestionsTitle}</Text>
