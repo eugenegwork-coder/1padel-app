@@ -92,3 +92,19 @@ test('proposePair posts to the target registration with no body', async () => {
   assert.equal(call.url, 'https://1-padel.com/api/tournaments/double/42/propose-pair/7');
   assert.equal(call.init.method, 'POST'); assert.equal(call.init.body, undefined);
 });
+
+test('addPartner sends new guest phone and optional Telegram, without email or a second registration', async () => {
+  const f = fixture(() => json({ success: true, status: 'CONFIRMED' }));
+  await f.client.login(player.email, 'test-only-password');
+  for (const optional of [{}, { telegramUsername: '@ana_padel' }]) {
+    const partner = { isExistingUser: false, nombre: 'Ana', apellido: 'Gomez', telefono: '+5491111111111', ...optional };
+    const before = f.calls.length;
+    await f.client.addPartner(42, partner);
+    assert.equal(f.calls.length, before + 1);
+    const call = f.calls.at(-1);
+    assert.equal(call.url, 'https://1-padel.com/api/tournaments/double/42/add-partner');
+    assert.equal(call.init.method, 'POST');
+    assert.equal(call.init.headers.Authorization, 'Bearer test-access');
+    assert.deepEqual(JSON.parse(call.init.body), partner);
+  }
+});
