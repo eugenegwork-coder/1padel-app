@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AuthError, PlayerRequestError } from '../src/auth.ts';
-import { createPairBooking, bookingQuote, isPairAmericanoEvent } from '../src/pairBooking.ts';
+import { createPairBooking, bookingQuote, isPairAmericanoEvent, buildPartnerPayload } from '../src/pairBooking.ts';
 import { pairCopy } from '../src/pairCopy.ts';
 
 function fixture() {
@@ -172,4 +172,65 @@ test('contact save accepts either channel, validates both, and does not register
 test('all three pair-booking dictionaries have the same keys', () => {
   assert.deepEqual(Object.keys(pairCopy.ru).sort(), Object.keys(pairCopy.es).sort());
   assert.deepEqual(Object.keys(pairCopy.ru).sort(), Object.keys(pairCopy.en).sort());
+});
+
+const guestDraft = { firstName: ' Ana ', lastName: ' Gomez ', whatsapp: ' +5491111111111 ', telegram: '' };
+
+test('new partner requires nonblank first name, surname and phone, even if Telegram is present', () => {
+  for (const field of ['firstName', 'lastName', 'whatsapp']) {
+    for (const value of ['', '   ']) {
+      assert.equal(buildPartnerPayload('new', null, { ...guestDraft, telegram: '@ana_padel', [field]: value }), null, field);
+    }
+  }
+});
+
+test('a complete new partner draft needs neither Telegram nor email; optional Telegram is trimmed', () => {
+  assert.deepEqual(buildPartnerPayload('new', null, guestDraft), newPartner);
+  assert.deepEqual(buildPartnerPayload('new', null, { ...guestDraft, telegram: ' @ana_padel ' }), { ...newPartner, telegramUsername: '@ana_padel' });
+  assert.deepEqual(buildPartnerPayload('new', null, { ...guestDraft, telegram: '  ' }), newPartner);
+});
+
+test('existing-player search requires selection and never reuses hidden guest fields', () => {
+  assert.equal(buildPartnerPayload('existing', null, guestDraft), null);
+  const candidate = { id: 5, nombre: 'Ana', apellido: 'Gomez', nombreCompleto: 'Ana Gomez' };
+  for (const tab of ['existing', 'new']) {
+    assert.deepEqual(buildPartnerPayload(tab, candidate, { firstName: '', lastName: '', whatsapp: '', telegram: '' }), existingPartner);
+  }
+});
+
+for (const soloStatus of ['SOLO_SEARCH', 'SOLO_ADD_LATER']) {
+  for (const finalStatus of ['CONFIRMED', 'WAITLIST']) {
+    test(`new partner after ${soloStatus} returns ${finalStatus} and does not register again`, async () => {
+      const f = fixture();
+      f.state.registration = { registered: true, registrationId: 9, status: soloStatus, hasRegisteredPartner: false };
+      const position = finalStatus === 'WAITLIST' ? 2 : null;
+      const calls = [];
+      f.transport.addPartner = async (...args) => {
+        calls.push(args);
+        f.state.registration = { registered: true, registrationId: 9, status: finalStatus, waitlistPosition: position, hasRegisteredPartner: true };
+        return { success: true, status: finalStatus, waitlistPosition: position };
+      };
+      const payload = buildPartnerPayload('new', null, guestDraft);
+      const receipt = await f.client.addPartnerNow(77, bookingQuote(f.state.event), payload);
+      assert.deepEqual(receipt, { status: finalStatus, waitlistPosition: position, existing: false });
+      assert.deepEqual(calls, [[77, newPartner]]);
+      assert.equal(f.state.registerWrites, 0); assert.equal(f.state.soloWrites, 0);
+      const repeat = await f.client.addPartnerNow(77, bookingQuote(f.state.event), payload);
+      assert.equal(repeat.existing, true);
+      assert.equal(calls.length, 1);
+    });
+  }
+}
+
+test('unknown add-partner outcome blocks a second POST until reconciliation', async () => {
+  const f = fixture();
+  f.state.registration = { registered: true, registrationId: 9, status: 'SOLO_ADD_LATER', hasRegisteredPartner: false };
+  f.transport.addPartner = async () => { f.state.addPartnerWrites++; throw new AuthError('NETWORK'); };
+  const payload = buildPartnerPayload('new', null, guestDraft);
+  await assert.rejects(f.client.addPartnerNow(77, bookingQuote(f.state.event), payload), { code: 'UNCERTAIN' });
+  await assert.rejects(f.client.addPartnerNow(77, bookingQuote(f.state.event), payload), { code: 'UNCERTAIN' });
+  assert.equal(f.state.addPartnerWrites, 1);
+  f.state.registration = { registered: true, registrationId: 9, status: 'CONFIRMED', hasRegisteredPartner: true };
+  const restored = await f.client.reconcile(77);
+  assert.equal(restored.receipt.status, 'CONFIRMED'); assert.equal(restored.uncertain, false);
 });
