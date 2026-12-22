@@ -5,7 +5,7 @@ import { eventDate, eventPrice } from './schedule';
 import { AuthError, PlayerRequestError } from './auth';
 import type { PartnerPayload } from './auth';
 import {
-  BookingError, bookingQuote, cancellationDeadline, isPairAmericanoEvent, createPairBooking, buildPartnerPayload,
+  BookingError, bookingQuote, cancellationDeadline, isPairAmericanoEvent, createPairBooking, buildPartnerPayload, pairRegulationUrl,
 } from './pairBooking';
 import type { PairSnapshot, PairReceipt, PartnerCandidate, LookingForPartnerEntry } from './pairBooking';
 import { pairCopy } from './pairCopy';
@@ -71,7 +71,9 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   }
   function problem(value: unknown) {
     const issue = value instanceof AuthError ? value : new AuthError('UNAVAILABLE');
-    if (issue instanceof BookingError && issue.snapshot) { setSnapshot(issue.snapshot); setAccepted(false); }
+    setAccepted(false);
+    if (issue instanceof BookingError && issue.snapshot) setSnapshot(issue.snapshot);
+    else if (issue.code === 'PAIR_TERMS_CHANGED') setSnapshot(previous => previous && { ...previous, pairTerms: undefined });
     setError(issue); if (issue.code === 'UNCERTAIN') { setUncertain(true); setUncertainChecked(false); }
   }
   async function perform(action: () => Promise<void>) {
@@ -111,9 +113,15 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   const reg = snapshot?.registration ?? null;
   const addingPartner = !!reg?.registered && (reg.status === 'SOLO_SEARCH' || reg.status === 'SOLO_ADD_LATER');
   const showPartnerForm = mode === 'partner' || addingPartner;
+  const terms = snapshot?.pairTerms;
+  const termsUnavailable = showPartnerForm && terms === undefined;
+  const hasTerms = showPartnerForm && terms != null;
+  const canConfirmPartner = showPartnerForm && terms !== undefined && (terms !== null || accepted);
   const showShare = !!receipt && !!reg?.hasRegisteredPartner;
   let errorText = t.unavailable;
   if (error?.code === 'CHANGED') errorText = t.changed;
+  if (error?.code === 'PAIR_TERMS_CHANGED') errorText = t.termsChanged;
+  if (error?.code === 'TERMS_UNAVAILABLE') errorText = t.termsUnavailable;
   if (error?.code === 'CLOSED') errorText = t.closed;
   if (error?.code === 'NOT_PAIR') errorText = t.notPair;
   if (error?.code === 'EXISTING') errorText = t.existing;
@@ -129,12 +137,12 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   }
   function submitPartner() {
     const partner = partnerPayload();
-    if (!snapshot || !accepted || !partner) return;
+    if (!snapshot || !canConfirmPartner || terms === undefined || !partner || !open || !pair || needContact || needLevel || uncertain || receipt) return;
     const started = version.current;
     void perform(async () => {
       const result = addingPartner
-        ? await booking.addPartnerNow(tournamentId, bookingQuote(snapshot.event), partner)
-        : await booking.joinWithPartner(tournamentId, bookingQuote(snapshot.event), partner);
+        ? await booking.addPartnerNow(tournamentId, bookingQuote(snapshot.event), partner, terms)
+        : await booking.joinWithPartner(tournamentId, bookingQuote(snapshot.event), partner, terms);
       if (started !== version.current) return;
       const fresh = await booking.load(tournamentId);
       if (started === version.current) { setSnapshot(fresh); setReceipt(result); setAccepted(false); }
@@ -163,6 +171,9 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   async function shareWhatsapp() { const url = shareUrl(); if (url) await external(`https://wa.me/?text=${encodeURIComponent(`${t.shareMessage}: ${url}`)}`); }
   async function shareTelegram() { const url = shareUrl(); if (url) await external(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(t.shareMessage)}`); }
 
+  function amount(value: number, currency: string) {
+    return new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(value) + ' ' + currency;
+  }
   function partnerForm() {
     // LFPT-0687: add-partner supports existing and new partners without email confirmation.
     return <View style={s.card}>
@@ -244,11 +255,11 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
         {pair && open && !needContact && !needLevel && error?.code !== 'EXISTING' && <>
           {!reg?.registered && mode === null && <View style={s.card}>
             <Text style={s.sectionTitle}>{t.modeTitle}</Text>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('partner')} style={s.modeRow}><Text style={s.fact}>{t.modeHasPartner}</Text><Text style={s.body}>{t.modeHasPartnerHint}</Text></TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('search')} style={s.modeRow}><Text style={s.fact}>{t.modeSearch}</Text><Text style={s.body}>{t.modeSearchHint}</Text></TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setMode('later')} style={s.modeRow}><Text style={s.fact}>{t.modeAddLater}</Text><Text style={s.body}>{t.modeAddLaterHint}</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setMode('partner'); setAccepted(false); }} style={s.modeRow}><Text style={s.fact}>{t.modeHasPartner}</Text><Text style={s.body}>{t.modeHasPartnerHint}</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setMode('search'); setAccepted(false); }} style={s.modeRow}><Text style={s.fact}>{t.modeSearch}</Text><Text style={s.body}>{t.modeSearchHint}</Text></TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" onPress={() => { setMode('later'); setAccepted(false); }} style={s.modeRow}><Text style={s.fact}>{t.modeAddLater}</Text><Text style={s.body}>{t.modeAddLaterHint}</Text></TouchableOpacity>
           </View>}
-          {!reg?.registered && mode !== null && <TouchableOpacity accessibilityRole="button" onPress={() => setMode(null)} style={s.back}><Text style={s.link}>‹ {t.modeTitle}</Text></TouchableOpacity>}
+          {!reg?.registered && mode !== null && <TouchableOpacity accessibilityRole="button" onPress={() => { setMode(null); setAccepted(false); }} style={s.back}><Text style={s.link}>‹ {t.modeTitle}</Text></TouchableOpacity>}
           {showPartnerForm && partnerForm()}
           {mode === 'search' && !reg?.registered && <View style={s.card}>
             <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: shareContacts }} onPress={() => setShareContacts(value => !value)} style={s.checkRow}><View style={[s.checkbox, shareContacts && s.checked]}><Text style={s.check}>{shareContacts ? '✓' : ''}</Text></View><Text style={s.consent}>{t.shareContactsLabel}</Text></TouchableOpacity>
@@ -261,14 +272,29 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
           void perform(async () => { await booking.saveContact({ telefono: phone, telegramUsername: telegram }); const next = await booking.load(tournamentId); if (started === version.current) { setSnapshot(next); setAccepted(false); setPhone(''); setTelegram(''); } });
         }} /></View>}
         {needLevel && <View style={s.notice}><Text style={s.body}>{t.needLevel}</Text><Button secondary title={t.profile} onPress={() => void external('https://1-padel.com/perfil')} /></View>}
-        {pair && open && !needContact && !needLevel && error?.code !== 'EXISTING' && (mode !== null || addingPartner) && <View style={s.card}><Text style={s.sectionTitle}>{t.rules}</Text><Text style={s.label}>{t.cancellation}</Text><Text style={s.fact}>{eventDate(cancellationDeadline(event), event.timeZone, language)}</Text><Text style={s.body}>{t.finance}</Text><Text style={s.body}>{t.arrival}</Text></View>}
-        {pair && open && !needContact && !needLevel && error?.code !== 'EXISTING' && (mode !== null || addingPartner) && <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: accepted, disabled: busy }} disabled={busy} onPress={() => setAccepted(value => !value)} style={s.checkRow}><View style={[s.checkbox, accepted && s.checked]}><Text style={s.check}>{accepted ? '✓' : ''}</Text></View><Text style={s.consent}>{t.consent}</Text></TouchableOpacity>}
+        {pair && open && !needContact && !needLevel && error?.code !== 'EXISTING' && (mode !== null || addingPartner) && <>
+          {termsUnavailable ? <View style={s.notice}><Text accessibilityRole="alert" style={s.error}>{t.termsUnavailable}</Text><Button secondary title={t.retry} disabled={busy} onPress={() => void check()} /></View>
+            : hasTerms && terms ? <View style={s.card}>
+              <Text style={s.sectionTitle}>{t.rules}</Text>
+              <Text style={s.fact}>{terms.eventName} · {eventDate(terms.startsAt, event.timeZone, language)}{terms.category ? ' · ' + terms.category.replaceAll('_', '/') : ''}</Text>
+              <Text style={s.body}>{profileName} + {partnerPayload() ? [partnerPayload()?.nombre, partnerPayload()?.apellido].join(' ') : t.partnerPending}</Text>
+              <Text style={s.label}>{t.price}</Text><Text style={s.fact}>{amount(terms.pricePerPlayer, terms.currency)}</Text>
+              <Text style={s.label}>{t.pairPrice}</Text><Text style={s.fact}>{amount(terms.pairPrice, terms.currency)}</Text>
+              <Text style={s.label}>{t.freeUntil}</Text><Text style={s.fact}>{eventDate(terms.freeUntil, event.timeZone, language)}</Text>
+              <Text style={s.label}>{t.lateObligation}</Text><Text style={s.fact}>{amount(terms.lateObligation, terms.currency)}</Text>
+              <Text style={s.body}>{t.replacementRule}</Text><Text style={s.body}>{t.arrival}</Text>
+              {pairRegulationUrl(terms, event.websiteUrl) && <TouchableOpacity accessibilityRole="link" onPress={() => { const url = pairRegulationUrl(terms, event.websiteUrl); if (url) void external(url); }} style={s.textButton}><Text style={s.link}>{t.regulation}</Text></TouchableOpacity>}
+              <Text style={s.hint}>{t.confirmTermsHint}</Text>
+            </View>
+            : <View style={s.card}><Text style={s.sectionTitle}>{t.rules}</Text><Text style={s.label}>{t.cancellation}</Text><Text style={s.fact}>{eventDate(cancellationDeadline(event), event.timeZone, language)}</Text><Text style={s.body}>{t.finance}</Text><Text style={s.body}>{t.arrival}</Text></View>}
+        </>}
+        {pair && open && !needContact && !needLevel && error?.code !== 'EXISTING' && (mode !== null || addingPartner) && !hasTerms && !termsUnavailable && <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: accepted, disabled: busy }} disabled={busy} onPress={() => setAccepted(value => !value)} style={s.checkRow}><View style={[s.checkbox, accepted && s.checked]}><Text style={s.check}>{accepted ? '✓' : ''}</Text></View><Text style={s.consent}>{t.consent}</Text></TouchableOpacity>}
       </>}
       {error && !uncertain && !needLevel && !(error.code === 'CLOSED' && !open) && !(error.code === 'NOT_PAIR' && !pair) && <Text accessibilityRole="alert" style={s.error}>{errorText}</Text>}
       {!loading && (error || uncertain || needLevel) && !receipt && <Button secondary title={t.retry} disabled={busy} onPress={() => void check()} />}
       {!loading && event && (uncertain || !pair || !open || error?.code === 'EXISTING') && <Button secondary title={t.site} onPress={() => void external(event.websiteUrl)} />}
     </ScrollView>
-    <View style={s.footer}><View style={s.footerInner}>{receipt || error?.code === 'EXISTING' ? <Button title={t.myEvents} onPress={onMyEvents} /> : (mode === 'partner' || addingPartner) ? <Button title={busy ? t.sending : event?.available === 0 ? t.waitlist : t.join} disabled={busy || loading || !accepted || !partnerPayload() || !pair || !open} onPress={submitPartner} />
+    <View style={s.footer}><View style={s.footerInner}>{receipt || error?.code === 'EXISTING' ? <Button title={t.myEvents} onPress={onMyEvents} /> : (mode === 'partner' || addingPartner) ? <Button title={busy ? t.sending : event?.available === 0 ? (hasTerms ? t.confirmPairWaitlist : t.waitlist) : (hasTerms ? t.confirmPair : t.join)} disabled={busy || loading || !canConfirmPartner || !partnerPayload() || !pair || !open || needContact || needLevel || uncertain} onPress={submitPartner} />
       : mode === 'search' ? <Button title={busy ? t.sending : t.joinSolo} disabled={busy || loading || !accepted || !pair || !open} onPress={() => submitSolo('SEARCH')} />
       : mode === 'later' ? <Button title={busy ? t.sending : t.joinSolo} disabled={busy || loading || !accepted || !pair || !open} onPress={() => submitSolo('ADD_LATER')} />
       : null}</View></View>
