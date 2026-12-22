@@ -1,5 +1,11 @@
 export const pairCopy = {
   ru: {
+    pairPrice: 'Стоимость пары', freeUntil: 'Бесплатная отмена пары до (включительно)', lateObligation: 'Итоговая сумма за пару при поздней отмене или неявке',
+    replacementRule: 'Если место займёт и оплатит другая пара, обязательство отменяется; ранее оплаченные средства подлежат возврату.',
+    regulation: 'Открыть регламент', confirmTermsHint: 'Нажимая кнопку записи, вы принимаете эти условия за пару.',
+    confirmPair: 'Записать пару', confirmPairWaitlist: 'Записать пару в резерв',
+    termsChanged: 'Условия парной записи изменились. Проверьте актуальные данные и подтвердите запись заново.',
+    termsUnavailable: 'Не удалось проверить актуальные условия пары. Обновите данные перед записью.',
     title: 'Парная запись', back: 'Назад', loading: 'Проверяем мероприятие и вашу запись…', retry: 'Проверить ещё раз',
     person: 'Вы', price: 'Стоимость за человека', cancellation: 'Отмена доступна до',
     rules: 'Условия участия', finance: 'При поздней отмене участие оплачивается полностью. Если место займёт и оплатит другой игрок, оплата не взимается или возвращается.',
@@ -40,6 +46,12 @@ export const pairCopy = {
     contact: 'Нужен контакт для организатора', contactHint: 'Укажите WhatsApp или Telegram. Достаточно одного контакта.', phone: 'WhatsApp', telegram: 'Telegram', saveContact: 'Сохранить контакт',
   },
   es: {
+    pairPrice: 'Precio de la pareja', freeUntil: 'Cancelación gratuita de la pareja hasta (inclusive)', lateObligation: 'Importe total de la pareja por cancelación tardía o inasistencia',
+    replacementRule: 'Si otra pareja ocupa y paga el lugar, se anula la obligación y corresponde devolver lo ya abonado.',
+    regulation: 'Ver reglamento', confirmTermsHint: 'Al confirmar la inscripción, aceptás estas condiciones para la pareja.',
+    confirmPair: 'Inscribir pareja', confirmPairWaitlist: 'Inscribir pareja en lista de espera',
+    termsChanged: 'Las condiciones de la pareja cambiaron. Revisá los datos actualizados y confirmá nuevamente.',
+    termsUnavailable: 'No pudimos consultar las condiciones vigentes de la pareja. Actualizá los datos antes de inscribirte.',
     title: 'Inscripción en pareja', back: 'Volver', loading: 'Revisando el evento y tu inscripción…', retry: 'Volver a comprobar',
     person: 'Vos', price: 'Precio por persona', cancellation: 'Podés cancelar hasta',
     rules: 'Condiciones', finance: 'Si cancelás después del plazo, debés abonar la inscripción completa. Si otro jugador ocupa y paga el lugar, no se cobra o se reintegra el importe.',
@@ -79,6 +91,12 @@ export const pairCopy = {
     contact: 'Necesitamos un contacto', contactHint: 'Ingresá WhatsApp o Telegram. Con uno alcanza.', phone: 'WhatsApp', telegram: 'Telegram', saveContact: 'Guardar contacto',
   },
   en: {
+    pairPrice: 'Pair price', freeUntil: 'Free pair cancellation until (inclusive)', lateObligation: 'Total pair amount for late cancellation or no-show',
+    replacementRule: 'If another pair takes and pays for the spot, the obligation is removed and any previous payment is refundable.',
+    regulation: 'View regulations', confirmTermsHint: 'By confirming registration, you accept these terms for the pair.',
+    confirmPair: 'Register pair', confirmPairWaitlist: 'Register pair on waitlist',
+    termsChanged: 'Pair terms have changed. Review the updated details and confirm again.',
+    termsUnavailable: 'Could not verify the current pair terms. Refresh the details before registering.',
     title: 'Pair registration', back: 'Back', loading: 'Checking the event and your registration…', retry: 'Check again',
     person: 'You', price: 'Price per person', cancellation: 'Cancellation available until',
     rules: 'Participation terms', finance: 'Late cancellation requires full payment. If another player takes and pays for the place, you will not be charged or will receive a refund.',
