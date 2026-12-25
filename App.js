@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Linking, Platform, ScrollView, StatusBar, StyleSheet,
+  Platform, ScrollView, StatusBar, StyleSheet,
   Text, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -14,6 +14,7 @@ import IndividualBookingScreen from './src/IndividualBookingScreen';
 import PairBookingScreen from './src/PairBookingScreen';
 import { readBookingIntent, saveBookingIntent } from './src/bookingIntent';
 import IndividualBookingLab from './src/IndividualBookingLab';
+import { openAppUrl, runtimeConfig } from './src/runtimeConfig';
 
 function TabIcon({ organizer, active, account }) {
   const color = active ? COLORS.ink : COLORS.muted;
@@ -35,13 +36,13 @@ function OrganizerScreen({ language }) {
 
   async function openTournaments() {
     setError(false);
-    const origin = process.env.EXPO_PUBLIC_API_BASE_URL
-      || (Platform.OS === 'web' ? window.location.origin : 'https://1-padel.com');
+    const origin = runtimeConfig.devicePreview ? runtimeConfig.apiBaseUrl : (process.env.EXPO_PUBLIC_API_BASE_URL
+      || (Platform.OS === 'web' ? window.location.origin : 'https://1-padel.com'));
     try {
       const url = new URL('/admin/tournaments', origin);
       url.searchParams.set('lang', language);
       if (Platform.OS === 'web') window.location.assign(url.toString());
-      else await Linking.openURL(url.toString());
+      else await openAppUrl(url.toString());
     } catch {
       setError(true);
     }
@@ -112,6 +113,7 @@ function AppContent() {
           </TouchableOpacity>)}
         </View>
       </View>
+      {runtimeConfig.devicePreview && <Text accessibilityRole="alert" style={{ backgroundColor: "#fff0c2", color: "#6a4600", textAlign: "center", padding: 8, fontWeight: "700" }}>TEST · {({ru: "Тестовые данные", es: "Datos de prueba", en: "Test data"})[language]}</Text>}
       <View style={[styles.body, (showLogin || bookingId !== null || pairBookingId !== null) && styles.hidden]}>{mode === 'player' ? <PlayerScreen language={language} onBook={startBooking} onBookPair={startPairBooking} refreshRevision={bookingRevision} /> : mode === 'account' ? (auth.profile ? <MyEventsScreen language={language} onBrowse={() => setMode('player')} /> : <LoginScreen language={language} onClose={() => setMode('player')} onBrowse={() => setMode('player')} onSuccess={() => setMode('account')} />) : <OrganizerScreen language={language} />}</View>
       {showLogin && <LoginScreen language={language} onClose={closeLogin} onBrowse={() => { setMode('player'); closeLogin(); }} onSuccess={completeLogin} />}
       {bookingId !== null && auth.profile && !showLogin && <IndividualBookingScreen key={`${bookingId}:${auth.profile.id}`} tournamentId={bookingId} booking={auth.booking} profileName={auth.profile.name} language={language} onClose={() => { setBookingId(null); setBookingRevision(value => value + 1); }} onMyEvents={() => { setBookingId(null); setMode('account'); }} />}
@@ -171,3 +173,4 @@ const styles = StyleSheet.create({
   accountHead: { position: 'absolute', width: 7, height: 7, borderRadius: 4, borderWidth: 1.5, left: 7, top: 0 },
   accountShoulders: { position: 'absolute', width: 18, height: 9, borderWidth: 1.5, borderBottomWidth: 0, borderTopLeftRadius: 9, borderTopRightRadius: 9, left: 2, bottom: 0 },
 });
+

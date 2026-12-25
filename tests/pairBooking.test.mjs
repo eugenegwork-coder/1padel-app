@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AuthError, PlayerRequestError } from '../src/auth.ts';
-import { createPairBooking, bookingQuote, isPairAmericanoEvent } from '../src/pairBooking.ts';
+import { createPairBooking, bookingQuote, isPairAmericanoEvent, buildPartnerPayload } from '../src/pairBooking.ts';
 import { pairCopy } from '../src/pairCopy.ts';
 
 function fixture() {
@@ -21,6 +21,7 @@ function fixture() {
     contactStatus: async () => ({ hasContact: state.hasContact }),
     saveContact: async () => { state.saves++; state.hasContact = true; return { success: true }; },
     searchPartners: async () => [...state.candidates],
+    pairTerms: async () => null,
     registerPair: async () => { state.registerWrites++; return state.registerResult; },
     registerSoloPair: async () => { state.soloWrites++; return state.soloResult; },
     addPartner: async () => { state.addPartnerWrites++; return state.addPartnerResult; },
@@ -172,4 +173,177 @@ test('contact save accepts either channel, validates both, and does not register
 test('all three pair-booking dictionaries have the same keys', () => {
   assert.deepEqual(Object.keys(pairCopy.ru).sort(), Object.keys(pairCopy.es).sort());
   assert.deepEqual(Object.keys(pairCopy.ru).sort(), Object.keys(pairCopy.en).sort());
+});
+
+const guestDraft = { firstName: ' Ana ', lastName: ' Gomez ', whatsapp: ' +5491111111111 ', telegram: '' };
+
+test('new partner requires nonblank first name, surname and phone, even if Telegram is present', () => {
+  for (const field of ['firstName', 'lastName', 'whatsapp']) {
+    for (const value of ['', '   ']) {
+      assert.equal(buildPartnerPayload('new', null, { ...guestDraft, telegram: '@ana_padel', [field]: value }), null, field);
+    }
+  }
+});
+
+test('a complete new partner draft needs neither Telegram nor email; optional Telegram is trimmed', () => {
+  assert.deepEqual(buildPartnerPayload('new', null, guestDraft), newPartner);
+  assert.deepEqual(buildPartnerPayload('new', null, { ...guestDraft, telegram: ' @ana_padel ' }), { ...newPartner, telegramUsername: '@ana_padel' });
+  assert.deepEqual(buildPartnerPayload('new', null, { ...guestDraft, telegram: '  ' }), newPartner);
+});
+
+test('existing-player search requires selection and never reuses hidden guest fields', () => {
+  assert.equal(buildPartnerPayload('existing', null, guestDraft), null);
+  const candidate = { id: 5, nombre: 'Ana', apellido: 'Gomez', nombreCompleto: 'Ana Gomez' };
+  for (const tab of ['existing', 'new']) {
+    assert.deepEqual(buildPartnerPayload(tab, candidate, { firstName: '', lastName: '', whatsapp: '', telegram: '' }), existingPartner);
+  }
+});
+
+for (const soloStatus of ['SOLO_SEARCH', 'SOLO_ADD_LATER']) {
+  for (const finalStatus of ['CONFIRMED', 'WAITLIST']) {
+    test(`new partner after ${soloStatus} returns ${finalStatus} and does not register again`, async () => {
+      const f = fixture();
+      f.state.registration = { registered: true, registrationId: 9, status: soloStatus, hasRegisteredPartner: false };
+      const position = finalStatus === 'WAITLIST' ? 2 : null;
+      const calls = [];
+      f.transport.addPartner = async (...args) => {
+        calls.push(args);
+        f.state.registration = { registered: true, registrationId: 9, status: finalStatus, waitlistPosition: position, hasRegisteredPartner: true };
+        return { success: true, status: finalStatus, waitlistPosition: position };
+      };
+      const payload = buildPartnerPayload('new', null, guestDraft);
+      const receipt = await f.client.addPartnerNow(77, bookingQuote(f.state.event), payload);
+      assert.deepEqual(receipt, { status: finalStatus, waitlistPosition: position, existing: false });
+      assert.deepEqual(calls, [[77, newPartner]]);
+      assert.equal(f.state.registerWrites, 0); assert.equal(f.state.soloWrites, 0);
+      const repeat = await f.client.addPartnerNow(77, bookingQuote(f.state.event), payload);
+      assert.equal(repeat.existing, true);
+      assert.equal(calls.length, 1);
+    });
+  }
+}
+
+test('unknown add-partner outcome blocks a second POST until reconciliation', async () => {
+  const f = fixture();
+  f.state.registration = { registered: true, registrationId: 9, status: 'SOLO_ADD_LATER', hasRegisteredPartner: false };
+  f.transport.addPartner = async () => { f.state.addPartnerWrites++; throw new AuthError('NETWORK'); };
+  const payload = buildPartnerPayload('new', null, guestDraft);
+  await assert.rejects(f.client.addPartnerNow(77, bookingQuote(f.state.event), payload), { code: 'UNCERTAIN' });
+  await assert.rejects(f.client.addPartnerNow(77, bookingQuote(f.state.event), payload), { code: 'UNCERTAIN' });
+  assert.equal(f.state.addPartnerWrites, 1);
+  f.state.registration = { registered: true, registrationId: 9, status: 'CONFIRMED', hasRegisteredPartner: true };
+  const restored = await f.client.reconcile(77);
+  assert.equal(restored.receipt.status, 'CONFIRMED'); assert.equal(restored.uncertain, false);
+});
+
+function termsFixture() {
+  const f = fixture();
+  f.state.event.type = 'AMERICANO_TEAMS';
+  const terms = {
+    token: '970085eb-1ca8-4bb8-8c80-178f3653ea1c', version: 2, eventName: 'Team Americano test',
+    startsAt: f.state.event.startsAt, freeUntil: new Date(Date.parse(f.state.event.startsAt) - 3 * 3600000).toISOString(),
+    pricePerPlayer: f.state.event.price, pairPrice: f.state.event.price * 2, lateObligation: f.state.event.price,
+    currency: 'ARS', category: 'C9_C8', regulationUrl: 'https://1-padel.com/reglamento',
+  };
+  f.state.terms = terms;
+  f.state.termsReads = 0;
+  f.state.sent = [];
+  f.transport.pairTerms = async () => { f.state.termsReads++; return f.state.terms; };
+  f.transport.registerPair = async (id, body) => { f.state.registerWrites++; f.state.sent.push(body); return f.state.registerResult; };
+  f.transport.addPartner = async (id, body) => { f.state.addPartnerWrites++; f.state.sent.push(body); return f.state.addPartnerResult; };
+  return f;
+}
+
+test('Team Americano loads the server offer and sends only the reviewed token with an existing partner', async () => {
+  const f = termsFixture();
+  const snap = await f.client.load(77);
+  assert.deepEqual(snap.pairTerms, f.state.terms);
+  const result = await f.client.joinWithPartner(77, bookingQuote(snap.event), { ...existingPartner, pairTermsToken: 'untrusted' }, snap.pairTerms);
+  assert.equal(result.status, 'CONFIRMED');
+  assert.equal(f.state.termsReads, 2);
+  assert.deepEqual(f.state.sent, [{ ...existingPartner, pairTermsToken: snap.pairTerms.token }]);
+});
+
+for (const status of ['SOLO_ADD_LATER', 'SOLO_SEARCH']) {
+  test(`Team Americano after ${status}: new partner accepts the same server offer, including waitlist result`, async () => {
+    const f = termsFixture();
+    f.state.registration = { registered: true, registrationId: 9, status, hasRegisteredPartner: false };
+    f.state.addPartnerResult = { success: true, status: 'WAITLIST' };
+    const snap = await f.client.load(77);
+    const result = await f.client.addPartnerNow(77, bookingQuote(snap.event), newPartner, snap.pairTerms);
+    assert.equal(result.status, 'WAITLIST');
+    assert.equal(f.state.registerWrites, 0);
+    assert.deepEqual(f.state.sent, [{ ...newPartner, pairTermsToken: snap.pairTerms.token }]);
+  });
+}
+test('Team Americano with HTTP 204 uses legacy booking and never sends a token', async () => {
+  const f = termsFixture(); f.state.terms = null;
+  const snap = await f.client.load(77);
+  assert.equal(snap.pairTerms, null);
+  await f.client.joinWithPartner(77, bookingQuote(snap.event), { ...newPartner, pairTermsToken: 'stale' }, snap.pairTerms);
+  assert.deepEqual(f.state.sent, [newPartner]);
+});
+
+test('an unreviewed offer cannot silently be accepted', async () => {
+  const f = termsFixture();
+  await assert.rejects(f.client.joinWithPartner(77, bookingQuote(f.state.event), newPartner), { code: 'PAIR_TERMS_CHANGED' });
+  assert.equal(f.state.registerWrites, 0);
+});
+
+test('change in token, amount or deadline blocks POST even when the basic event quote stayed the same', async () => {
+  for (const change of [{ token: 'new-token' }, { lateObligation: 20000 }, { freeUntil: new Date(Date.now() + 86400000).toISOString() }]) {
+    const f = termsFixture(); const snap = await f.client.load(77);
+    f.state.terms = { ...f.state.terms, ...change };
+    await assert.rejects(f.client.joinWithPartner(77, bookingQuote(snap.event), newPartner, snap.pairTerms), { code: 'PAIR_TERMS_CHANGED' });
+    assert.equal(f.state.registerWrites, 0);
+    assert.equal(f.client.isUncertain(77), false);
+  }
+});
+
+test('new policy becomes active or inactive after review: require fresh confirmation, not automatic submission', async () => {
+  for (const startsEnabled of [true, false]) {
+    const f = termsFixture(); const offer = f.state.terms;
+    f.state.terms = startsEnabled ? offer : null;
+    const snap = await f.client.load(77);
+    f.state.terms = startsEnabled ? null : offer;
+    await assert.rejects(f.client.joinWithPartner(77, bookingQuote(snap.event), newPartner, snap.pairTerms), { code: 'PAIR_TERMS_CHANGED' });
+    assert.equal(f.state.registerWrites, 0);
+  }
+});
+
+test('invalid or inconsistent offer blocks booking, not legacy fallback', async () => {
+  for (const patch of [{ token: '' }, { freeUntil: 'invalid' }, { pairPrice: -1 }, { currency: 'USD' }, { pricePerPlayer: 1 }, { lateObligation: 1000000 }, { version: 0 }]) {
+    const f = termsFixture(); f.state.terms = { ...f.state.terms, ...patch };
+    const snap = await f.client.load(77);
+    assert.equal(snap.pairTerms, undefined);
+    await assert.rejects(f.client.joinWithPartner(77, bookingQuote(snap.event), newPartner, null), { code: 'TERMS_UNAVAILABLE' });
+    assert.equal(f.state.registerWrites, 0);
+  }
+});
+
+test('failed offer GET prevents a pair write but leaves solo registration available', async () => {
+  const f = termsFixture(); f.transport.pairTerms = async () => { throw new AuthError('NETWORK'); };
+  const snap = await f.client.load(77);
+  assert.equal(snap.pairTerms, undefined);
+  await assert.rejects(f.client.joinWithPartner(77, bookingQuote(snap.event), newPartner, null), { code: 'TERMS_UNAVAILABLE' });
+  assert.equal(f.state.registerWrites, 0);
+  await f.client.joinSolo(77, bookingQuote(snap.event), 'SEARCH', false);
+  assert.equal(f.state.soloWrites, 1);
+});
+
+test('409 terms conflict is a definite rejection and requires re-review, no automatic POST replay', async () => {
+  const f = termsFixture(); const snap = await f.client.load(77);
+  f.transport.registerPair = async () => { f.state.registerWrites++; throw new AuthError('PAIR_TERMS_CHANGED'); };
+  await assert.rejects(f.client.joinWithPartner(77, bookingQuote(snap.event), newPartner, snap.pairTerms), { code: 'PAIR_TERMS_CHANGED' });
+  assert.equal(f.state.registerWrites, 1);
+  assert.equal(f.client.isUncertain(77), false);
+});
+
+test('already complete registrations and classic Americano do not need the new offer', async () => {
+  const f = termsFixture();
+  f.state.registration = { registered: true, registrationId: 9, status: 'CONFIRMED', hasRegisteredPartner: true };
+  assert.equal((await f.client.reconcile(77)).receipt.status, 'CONFIRMED');
+  f.state.registration = { registered: false }; f.state.event.type = 'AMERICANO';
+  await f.client.joinWithPartner(77, bookingQuote(f.state.event), existingPartner);
+  assert.equal(f.state.termsReads, 0);
 });

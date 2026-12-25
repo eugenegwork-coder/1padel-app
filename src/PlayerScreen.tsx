@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { createScheduleClient, eventDate, eventPrice, ScheduleError, tournamentTypes } from './schedule';
 import type { Language, PublicTournament } from './schedule';
@@ -12,7 +12,7 @@ import { isPairAmericanoEvent } from './pairBooking';
 import { bookingCopy } from './bookingCopy';
 import ParticipantsCard from './ParticipantsCard';
 import { availabilityStatus } from './availabilityStatus';
-import { runtimeConfig } from './runtimeConfig';
+import { openAppUrl, runtimeConfig } from './runtimeConfig';
 
 const isFixture = process.env.EXPO_PUBLIC_PREVIEW_MODE === 'fixtures';
 const apiBase = runtimeConfig.scheduleBaseUrl;
@@ -125,8 +125,8 @@ export default function PlayerScreen({ language, onBook, onBookPair, refreshRevi
   ].filter(tag => tag.label);
   const selected = selectedId !== null && detail.data?.id === selectedId && !detail.loading && !detail.error ? detail.data : null;
 
-  async function openWebsite(url = 'https://1-padel.com/') {
-    try { await Linking.openURL(url); } catch { Alert.alert('1‑Padel', t.linkError); }
+  async function openWebsite(url = runtimeConfig.apiBaseUrl + '/') {
+    try { await openAppUrl(url); } catch { Alert.alert('1‑Padel', t.linkError); }
   }
   function inlineBookable(event: PublicTournament) {
     return isIndividualEvent(event) && !!onBook || isPairAmericanoEvent(event) && !!onBookPair;
@@ -369,3 +369,4 @@ const styles = StyleSheet.create({
   filterFooter: { flexDirection: 'row', alignItems: 'center', gap: 16, borderTopWidth: 1, borderColor: palette.line, paddingTop: 12, marginTop: 10 },
   resetButton: { minHeight: 48, justifyContent: 'center' }, filterApply: { flex: 1 },
 });
+

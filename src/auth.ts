@@ -12,7 +12,7 @@ export type Registration = { registrationId: number; status: string | null; acti
 // Forma exacta de PartnerRegistrationDto (servidor) — compañero existente por ID, o datos de uno nuevo sin email (LFPT-0687).
 // nombre/apellido son @NotBlank en el servidor incluso con existingUserId (no se usan para resolver
 // al jugador, pero la validación los exige igual) — se envían también para el compañero existente.
-export type PartnerPayload = { isExistingUser: true; existingUserId: number; nombre: string; apellido: string } | { isExistingUser: false; nombre: string; apellido: string; telefono: string; telegramUsername?: string };
+export type PartnerPayload = ({ isExistingUser: true; existingUserId: number; nombre: string; apellido: string } | { isExistingUser: false; nombre: string; apellido: string; telefono: string; telegramUsername?: string }) & { pairTermsToken?: string };
 export const registrationStatuses = ['CONFIRMED', 'WAITLIST', 'WAITLIST_INVITED', 'CANCELLED', 'PARTICIPATED', 'PENDING_PARTNER', 'PARTNER_INVITED', 'PAIR_REGISTERED', 'SOLO_ADD_LATER', 'SOLO_SEARCH', 'SOLO_EXPIRED'] as const;
 export class AuthError extends Error {
   code: string;
@@ -28,7 +28,7 @@ export class PlayerRequestError extends AuthError {
     this.needLevel = data.needLevel === true;
   }
 }
-type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean };
+type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean };
 type Store = { get: () => Promise<string | null>; set: (token: string | null) => Promise<void> };
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function text(value: unknown): value is string { return typeof value === 'string' && value.length > 0; }
@@ -132,7 +132,10 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       if (response.type === 'opaqueredirect' || response.status === 0 || response.status >= 300 && response.status < 400) throw new AuthError('SESSION_EXPIRED');
       if (response.status === 429) throw new AuthError('RATE_LIMIT');
       const isJson = response.headers.get('content-type')?.includes('application/json');
+      if (response.status === 204 && options.allowNoContent) return null;
       if (!response.ok) {
+        // A pair-terms conflict is an explicit rejection, never an ambiguous write or automatic retry.
+        if (options.pairMutation && response.status === 409) throw new AuthError('PAIR_TERMS_CHANGED');
         if (options.business && response.status === 400 && isJson) throw new PlayerRequestError(await response.json());
         if (options.business && response.status === 403) throw new AuthError('FORBIDDEN');
         if (response.status === 400) {
@@ -145,6 +148,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       }
       if (!isJson) throw new AuthError('UNAVAILABLE');
       const value = await response.json();
+      if (options.allowNoContent && value === null) throw new AuthError('UNAVAILABLE');
       if (options.business && record(value) && value.success === false) throw new PlayerRequestError(value);
       return value;
     } catch (error) { if (error instanceof AuthError) throw error; throw new AuthError('NETWORK'); }
@@ -193,7 +197,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       if (options.method && options.method !== 'GET') throw new AuthError('REVIEW_REQUIRED');
       if (!session || started !== epoch) throw new AuthError('CANCELLED');
       try {
-        const value = await raw(path, undefined, session.accessToken);
+        const value = await raw(path, undefined, session.accessToken, 'UNAVAILABLE', options);
         if (started !== epoch) throw new AuthError('CANCELLED');
         return value;
       } catch (retryError) {
@@ -242,9 +246,13 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
       return authorized(`/api/players/search?tournamentId=${tournamentId}&query=${encodeURIComponent(query)}`);
     },
+    async pairTerms(tournamentId: number) {
+      if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
+      return authorized(`/api/tournaments/double/${tournamentId}/pair-terms`, { method: 'GET', allowNoContent: true });
+    },
     async registerPair(tournamentId: number, partner: PartnerPayload) {
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
-      return authorized(`/api/tournaments/double/${tournamentId}/register`, { method: 'POST', body: partner, business: true });
+      return authorized(`/api/tournaments/double/${tournamentId}/register`, { method: 'POST', body: partner, business: true, pairMutation: true });
     },
     async registerSoloPair(tournamentId: number, soloType: 'SEARCH' | 'ADD_LATER', shareContacts: boolean) {
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
@@ -252,7 +260,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
     },
     async addPartner(tournamentId: number, partner: PartnerPayload) {
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
-      return authorized(`/api/tournaments/double/${tournamentId}/add-partner`, { method: 'POST', body: partner, business: true });
+      return authorized(`/api/tournaments/double/${tournamentId}/add-partner`, { method: 'POST', body: partner, business: true, pairMutation: true });
     },
     async lookingForPartner(tournamentId: number) {
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');

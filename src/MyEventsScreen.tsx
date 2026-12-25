@@ -1,5 +1,6 @@
+import { openAppUrl } from './runtimeConfig';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth } from './AuthContext';
 import { AuthError } from './auth';
 import type { Registration } from './auth';
@@ -134,7 +135,7 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
       <Text style={styles.date}>{eventDate(item.event.startsAt, item.event.timeZone, language)}</Text>
       <Text style={styles.subtitle}>{item.event.club.name}</Text>
       {item.waitlistPosition != null && item.active && <Text style={styles.subtitle}>{t.waitPosition}: {item.waitlistPosition}</Text>}
-      <View style={styles.bottom}><Text style={styles.price}>{eventPrice(item.event, language)}</Text><TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(item.event.websiteUrl)} style={styles.open}><Text style={styles.link}>{t.open} ↗</Text></TouchableOpacity></View>
+      <View style={styles.bottom}><Text style={styles.price}>{eventPrice(item.event, language)}</Text><TouchableOpacity accessibilityRole="link" onPress={() => openAppUrl(item.event.websiteUrl)} style={styles.open}><Text style={styles.link}>{t.open} ↗</Text></TouchableOpacity></View>
       {cancellable(item) && cancelling !== item.event.id && <TouchableOpacity accessibilityRole="button" onPress={() => setCancelling(item.event.id)} style={styles.cancelLink}><Text style={[styles.link, styles.cancelLinkText]}>{bt.cancelAction}</Text></TouchableOpacity>}
       {cancelling === item.event.id && <CancelBookingPanel tournamentId={item.event.id} booking={auth.booking} language={language} onClose={() => setCancelling(null)} onCancelled={() => { setCancelling(null); setRevision(value => value + 1); }} />}
     </View>)}
@@ -154,3 +155,4 @@ const styles = StyleSheet.create({
   bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 }, price: { color: colors.ink, fontSize: 13, fontWeight: '700' }, open: { minHeight: 44, justifyContent: 'center', paddingVertical: 8 },
   cancelLink: { minHeight: 36, justifyContent: 'center', marginTop: 2 }, cancelLinkText: { color: '#A13F31' },
 });
+

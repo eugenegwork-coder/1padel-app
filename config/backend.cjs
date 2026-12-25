@@ -9,8 +9,25 @@ function apiOrigin(value) {
   return url.origin;
 }
 
-function resolveBackend({ apiBaseUrl, platform, webOrigin, localScheduleProxy = false } = {}) {
-  const origin = apiOrigin(apiBaseUrl?.trim() || (productionOrigins.includes(webOrigin) ? webOrigin : PRODUCTION));
+function previewOrigin(value) {
+  if (!value?.trim()) throw new Error('Device preview requires a dedicated HTTPS test API; production fallback is forbidden');
+  const origin = apiOrigin(value.trim());
+  const hostname = new URL(origin).hostname.replace(/\.$/, '');
+  if (['1-padel.com', 'www.1-padel.com', 'epadel.org', 'www.epadel.org'].includes(hostname)) {
+    throw new Error('Device preview cannot use production or legacy production hosts');
+  }
+  return origin;
+}
+
+function previewLinkAllowed(url, origin) {
+  try {
+    const target = new URL(url);
+    return target.origin === origin && !target.username && !target.password;
+  } catch { return false; }
+}
+
+function resolveBackend({ apiBaseUrl, platform, webOrigin, localScheduleProxy = false, devicePreview = false } = {}) {
+  const origin = devicePreview ? previewOrigin(apiBaseUrl) : apiOrigin(apiBaseUrl?.trim() || (productionOrigins.includes(webOrigin) ? webOrigin : PRODUCTION));
   let localWeb = false;
   if (platform === 'web' && webOrigin) {
     const url = new URL(webOrigin);
@@ -21,11 +38,13 @@ function resolveBackend({ apiBaseUrl, platform, webOrigin, localScheduleProxy = 
     : 'onepadel.refresh.v1.' + Array.from(origin).map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('');
   return {
     apiBaseUrl: origin,
-    scheduleBaseUrl: platform === 'web' && (webOrigin === origin || (localWeb && localScheduleProxy)) ? '' : origin,
+    devicePreview,
+    scheduleBaseUrl: platform === 'web' && (webOrigin === origin || (!devicePreview && localWeb && localScheduleProxy)) ? '' : origin,
     sessionKey,
     // The current server returns Google to /app/, not an arbitrary web/native client.
-    googleAvailable: platform === 'web' && webOrigin === origin && productionOrigins.includes(origin),
+    googleAvailable: !devicePreview && platform === 'web' && webOrigin === origin && productionOrigins.includes(origin),
   };
 }
 
-module.exports = { apiOrigin, resolveBackend };
+module.exports = { apiOrigin, previewOrigin, previewLinkAllowed, resolveBackend };
+

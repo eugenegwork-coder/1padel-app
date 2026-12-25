@@ -4,17 +4,16 @@
     "preview": {
       "distribution": "internal",
       "environment": "preview",
-      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://1-padel.com" }
+      "env": { "EXPO_PUBLIC_DEVICE_PREVIEW": "1" }
     },
     "simulator": {
       "extends": "preview",
       "ios": { "simulator": true }
     },
     "testflight": {
+      "extends": "preview",
       "distribution": "store",
-      "environment": "preview",
-      "autoIncrement": true,
-      "env": { "EXPO_PUBLIC_API_BASE_URL": "https://1-padel.com" }
+      "autoIncrement": true
     }
   }
 }
