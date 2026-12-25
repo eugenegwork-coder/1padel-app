@@ -8,8 +8,11 @@ import { createAuthClient } from '../src/auth.ts';
 import { createScheduleClient } from '../src/schedule.ts';
 import { createPairBooking, bookingQuote, buildPartnerPayload } from '../src/pairBooking.ts';
 
-const revision = 'f5f96421279ea2e8c0e65d56c7461fd6001785e0';
+const revision = '3935f2178699e61c588a96d3f43212426e2dbfab';
 assert(process.argv[2], 'Pass the path of a fresh isolated backend checkout');
+const termsMode = process.argv[3] ?? 'true';
+assert(['true', 'false'].includes(termsMode), 'Pass a valid pair-terms mode');
+const termsEnabled = termsMode === 'true';
 const root = realpathSync(process.argv[2]);
 const runtime = resolve(root, 'automation/ui-preview/runtime');
 const state = JSON.parse(readFileSync(resolve(runtime, 'state.json'), 'utf8'));
@@ -35,6 +38,7 @@ for (const id of [...fixtures.tournamentIds, ...fixtures.playerIds]) assert(Numb
 const compose = ['compose', '--project-name', state.project, '--env-file', resolve(runtime, 'compose.env'), '-f', resolve(root, 'automation/ui-preview/compose.yml')];
 const docker = (...args) => command('docker', [...compose, ...args]);
 assert.equal(docker('exec', '-T', 'app', 'printenv', 'SPRING_PROFILES_ACTIVE').trim(), 'preview');
+assert.equal(docker('exec', '-T', 'app', 'printenv', 'APP_PAIR_TERMS_ENABLED').trim(), termsMode);
 // The production-integrated preview guard checks the database identity at startup.
 // Only change price/capacity on the two verified synthetic fixture events.
 const soloEvent = fixtures.tournamentIds[3], fullEvent = fixtures.tournamentIds[4];
@@ -51,16 +55,24 @@ COMMIT;`;
 command('docker', [...compose, 'exec', '-T', 'preview-db', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'preview', '-d', 'padel_ui_v2_preview'], sql);
 
 const writes = [];
+let refreshRequests = 0;
 async function previewFetch(url, init = {}) {
   const u = new URL(url);
   assert.equal(u.origin, expectedOrigin);
   assert(!u.username && !u.password && !u.hash);
   // Exact app API endpoints, no arbitrary URLs or redirects.
-  assert(/^\/(api\/(auth\/(login|me|refresh)|public\/tournaments\/\d+|players\/me\/contact-status|tournaments\/double\/\d+\/(pair-terms|register-solo|register|add-partner|my-pair-terms))|players\/tournaments\/\d+\/my-registration)$/.test(u.pathname));
+  assert(/^\/(api\/(auth\/(login|me|refresh)|public\/tournaments(?:\/\d+)?|players\/me\/contact-status|tournaments\/double\/\d+\/(pair-terms|register-solo|register|add-partner|my-pair-terms))|players\/tournaments\/\d+\/my-registration)$/.test(u.pathname));
   assert(!u.search);
   const method = init.method ?? 'GET';
   assert(['GET', 'POST'].includes(method));
-  if (method === 'POST' && /\/tournaments\/double\//.test(u.pathname)) writes.push(u.pathname.split('/').at(-1));
+  if (method === 'POST' && u.pathname === '/api/auth/refresh') refreshRequests++;
+  if (method === 'POST' && /\/tournaments\/double\//.test(u.pathname)) {
+    writes.push(u.pathname.split('/').at(-1));
+    if (['register', 'add-partner'].includes(writes.at(-1))) {
+      const payload = JSON.parse(String(init.body));
+      assert.equal(typeof payload.pairTermsToken === 'string', termsEnabled);
+    }
+  }
   const cfg = ['silent', 'show-error', 'max-time = 15', 'request = ' + JSON.stringify(method),
     'url = ' + JSON.stringify('http://127.0.0.1:8080' + u.pathname),
     'write-out = "\\n%{http_code}\\n%{content_type}"'];
@@ -80,9 +92,16 @@ async function account(index) {
     if (header) authorization = header;
     return previewFetch(url, init);
   };
-  const auth = createAuthClient({ baseUrl: expectedOrigin, fetchImpl: authenticatedFetch, store: { get: async () => refresh, set: async v => { refresh = v; } } });
-  const profile = await auth.login('preview-player-' + index + '@example.test', state.fixture_password);
+  const store = { get: async () => refresh, set: async v => { refresh = v; } };
+  const client = () => createAuthClient({ baseUrl: expectedOrigin, fetchImpl: authenticatedFetch, store });
+  const loginClient = client();
+  const profile = await loginClient.login('preview-player-' + index + '@example.test', state.fixture_password);
   assert.equal(profile.id, fixtures.playerIds[index]);
+  assert(refresh, 'Login must persist the refresh token');
+  const auth = client();
+  const beforeRefresh = refreshRequests;
+  assert.equal((await auth.restore()).id, profile.id);
+  assert.equal(refreshRequests, beforeRefresh + 1, 'Restoring a new client must call the real refresh endpoint');
   const schedule = createScheduleClient({ baseUrl: expectedOrigin, fetchImpl: previewFetch });
   return { auth, booking: createPairBooking({ ...auth, details: id => schedule.details(id, 'es') }),
     async acceptedTerms(id) {
@@ -100,6 +119,12 @@ function guest(first, phone) {
   const data = buildPartnerPayload('new', null, { firstName: first, lastName: 'Integration', whatsapp: phone, telegram: '' });
   assert(data); return data;
 }
+const publicSchedule = createScheduleClient({ baseUrl: expectedOrigin, fetchImpl: previewFetch });
+const events = await publicSchedule.list('es');
+assert(events.some(event => event.id === soloEvent));
+assert(events.some(event => event.id === fullEvent));
+console.log('PASS: actual public schedule contains both isolated pair fixture events');
+
 const player = await account(4);
 const pre = await player.booking.load(soloEvent);
 assert.equal(pre.registration.registered, false);
@@ -108,21 +133,25 @@ const solo = await player.booking.joinSolo(soloEvent, bookingQuote(pre.event), '
 assert.equal(solo.status, 'SOLO_SEARCH');
 const soloSnapshot = await player.booking.load(soloEvent);
 assert.equal(soloSnapshot.registration.status, 'SOLO_SEARCH');
-assert(soloSnapshot.pairTerms, 'LFPT-0713 must be enabled and applicable on a fresh solo registration');
-assert.equal(soloSnapshot.pairTerms.pricePerPlayer, 35000);
-assert.equal(soloSnapshot.pairTerms.pairPrice, 70000);
-assert.equal(soloSnapshot.pairTerms.lateObligation, 35000);
-assert.equal(Date.parse(soloSnapshot.pairTerms.startsAt) - Date.parse(soloSnapshot.pairTerms.freeUntil), 3 * 3600000);
-const before = writes.length;
-await assert.rejects(player.booking.addPartnerNow(soloEvent, bookingQuote(soloSnapshot.event), guest('Sample', '+5491100009901'), null), { code: 'PAIR_TERMS_CHANGED' });
-assert.equal(writes.length, before, 'Unreviewed offer caused a POST');
+if (termsEnabled) {
+  assert(soloSnapshot.pairTerms, 'LFPT-0713 must be enabled and applicable on a fresh solo registration');
+  assert.equal(soloSnapshot.pairTerms.pricePerPlayer, 35000);
+  assert.equal(soloSnapshot.pairTerms.pairPrice, 70000);
+  assert.equal(soloSnapshot.pairTerms.lateObligation, 35000);
+  assert.equal(Date.parse(soloSnapshot.pairTerms.startsAt) - Date.parse(soloSnapshot.pairTerms.freeUntil), 3 * 3600000);
+  const before = writes.length;
+  await assert.rejects(player.booking.addPartnerNow(soloEvent, bookingQuote(soloSnapshot.event), guest('Sample', '+5491100009901'), null), { code: 'PAIR_TERMS_CHANGED' });
+  assert.equal(writes.length, before, 'Unreviewed offer caused a POST');
+} else {
+  assert.equal(soloSnapshot.pairTerms, null, 'Disabled pair terms must return a valid 204/no terms');
+}
 const formed = await player.booking.addPartnerNow(soloEvent, bookingQuote(soloSnapshot.event), guest('Sample', '+5491100009901'), soloSnapshot.pairTerms);
 assert.equal(formed.status, 'CONFIRMED');
 const after = await player.booking.load(soloEvent);
 assert.equal(after.registration.hasRegisteredPartner, true);
 assert.equal(after.registration.partnerFirstName, 'Sample');
 assert.equal(after.registration.status, 'CONFIRMED');
-await player.acceptedTerms(soloEvent);
+if (termsEnabled) await player.acceptedTerms(soloEvent);
 const accepted = await player.auth.myRegistration(soloEvent);
 assert.equal(accepted.registrationId, soloSnapshot.registration.registrationId);
 const repeatBefore = writes.length;
@@ -133,14 +162,16 @@ console.log('PASS: real JWT, solo registration, new partner, reviewed terms, con
 const other = await account(5);
 const full = await other.booking.load(fullEvent);
 assert.equal(full.event.available, 0);
-assert(full.pairTerms, 'Full open tournament still offers terms');
+if (termsEnabled) assert(full.pairTerms, 'Full open tournament still offers terms');
+else assert.equal(full.pairTerms, null);
 const result = await other.booking.joinWithPartner(fullEvent, bookingQuote(full.event), guest('Waiting', '+5491100009902'), full.pairTerms);
 assert.equal(result.status, 'WAITLIST');
 const waiting = await other.booking.load(fullEvent);
 assert.equal(waiting.registration.status, 'WAITLIST');
 assert.equal(waiting.registration.hasRegisteredPartner, true);
 assert(waiting.registration.waitlistPosition > 0);
-await other.acceptedTerms(fullEvent);
+if (termsEnabled) await other.acceptedTerms(fullEvent);
 console.log('PASS: real full tournament, new pair and actual waitlist position');
 assert.deepEqual(writes, ['register-solo', 'add-partner', 'register']);
-console.log('PASS: isolated integration finished; 3 intended mutation requests, no production traffic');
+assert.equal(refreshRequests, 2);
+console.log(`PASS: isolated integration finished (pair terms: ${termsMode}); 3 intended mutation requests, no production traffic`);

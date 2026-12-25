@@ -4,6 +4,7 @@ on:
     paths:
       - 'src/auth.ts'
       - 'src/pairBooking.ts'
+      - 'src/schedule.ts'
       - 'scripts/preview-pair-integration.mjs'
       - '.github/workflows/pair-integration.yml'
   workflow_dispatch:
@@ -16,6 +17,12 @@ jobs:
   pair-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        terms_enabled: ['true', 'false']
+    env:
+      PAIR_TERMS_ENABLED: ${{ matrix.terms_enabled }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UstinKO/padel-core-service
-          ref: f5f96421279ea2e8c0e65d56c7461fd6001785e0
+          ref: 3935f2178699e61c588a96d3f43212426e2dbfab
           path: backend
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -38,18 +45,21 @@ jobs:
         run: |
           python3 automation/ui-preview/preview.py init --port 18114
           # Only the disposable checkout is changed, never a production configuration.
-          sed -i '/SPRING_PROFILES_ACTIVE: preview/a\      APP_PAIR_TERMS_ENABLED: "true"' automation/ui-preview/compose.yml
+          case "$PAIR_TERMS_ENABLED" in true|false) ;; *) exit 1 ;; esac
+          sed -i "/SPRING_PROFILES_ACTIVE: preview/a\\      APP_PAIR_TERMS_ENABLED: \"$PAIR_TERMS_ENABLED\"" automation/ui-preview/compose.yml
           python3 automation/ui-preview/preview.py config
       - name: Build the pinned backend
         working-directory: backend
-        run: ./mvnw -B -DskipTests package
+        run: |
+          ./mvnw -B -DskipTests package
+          test -s padel-bootstrap/target/padel-core-service-0.0.1-SNAPSHOT.jar
       - name: Start preview with separate PostgreSQL and Mailpit
         working-directory: backend
         run: |
           python3 automation/ui-preview/preview.py build --built-jar
           python3 automation/ui-preview/preview.py up
       - name: Test mobile client against real synthetic registrations
-        run: node mobile/scripts/preview-pair-integration.mjs backend
+        run: node mobile/scripts/preview-pair-integration.mjs backend "$PAIR_TERMS_ENABLED"
       - name: Stop only this preview
         if: always()
         working-directory: backend
