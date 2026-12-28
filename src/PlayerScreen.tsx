@@ -234,7 +234,7 @@ export default function PlayerScreen({ language, onBook, onBookPair, refreshRevi
               <Text style={styles.club}>{event.club.name}{event.modality === 'DOBLES' ? ` · ${t.doubles}` : ''}</Text>
             </View>
           </View>
-          <View style={styles.eventFooter}><Text style={styles.price}>{eventPrice(event, language)}</Text><Availability event={event} language={language} /></View>
+          <View style={styles.eventFooter}><Text style={styles.price}>{event.type === 'CANCHA_ABIERTA' ? bookingCopy[language].priceOnBooking : eventPrice(event, language)}</Text><Availability event={event} language={language} /></View>
         </TouchableOpacity>;
       })}
     </>;
@@ -254,7 +254,7 @@ export default function PlayerScreen({ language, onBook, onBookPair, refreshRevi
     {selected && <View style={styles.bookingBar}>
       <View style={styles.bookingInner}>
         <View style={styles.bookingRow}>
-          <View style={styles.bookingPrice}><Text style={styles.caption}>{t.priceFrom}</Text><Text style={styles.detailPrice}>{eventPrice(selected, language)}</Text></View>
+          <View style={styles.bookingPrice}><Text style={styles.caption}>{t.priceFrom}</Text><Text style={styles.detailPrice}>{selected.type === 'CANCHA_ABIERTA' ? bookingCopy[language].priceOnBooking : eventPrice(selected, language)}</Text></View>
           <View style={styles.bookingAction}><Action title={bookingActionTitle(selected)}
             disabled={isFixture} onPress={() => {
               const status = availabilityStatus(selected);

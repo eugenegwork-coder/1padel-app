@@ -10,6 +10,8 @@ import { authErrorText } from './LoginScreen';
 import { messages } from './copy';
 import { colors } from './theme';
 import { isIndividualEvent } from './individualBooking';
+import { parseOwnCanchaPrices, priceText } from './canchaBooking';
+import type { SavedCanchaPrice } from './canchaBooking';
 import { bookingCopy } from './bookingCopy';
 import CancelBookingPanel from './CancelBookingPanel';
 const copy: Record<Language, Record<string, string>> = {
@@ -102,6 +104,7 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
   const auth = useAuth();
   const t = copy[language];
   const bt = bookingCopy[language];
+  const [savedPrices, setSavedPrices] = useState<SavedCanchaPrice[]>([]);
   const [data, setData] = useState<Registration[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -111,8 +114,15 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
   const [cancelling, setCancelling] = useState<number | null>(null);
   useEffect(() => {
     let alive = true;
-    setLoading(true); setError(null);
-    auth.client.registrations().then(value => { if (alive) setData(value); }).catch(e => { if (alive) { setData(null); setError(e instanceof AuthError ? e.code : 'UNAVAILABLE'); } }).finally(() => { if (alive) setLoading(false); });
+    setLoading(true); setError(null); setSavedPrices([]);
+    auth.client.registrations().then(async value => {
+      if (!alive) return;
+      setData(value);
+      if (value.some(item => item.active && item.status !== null && item.event.type === 'CANCHA_ABIERTA')) {
+        try { const prices = parseOwnCanchaPrices(await auth.client.ownCanchaPrices()); if (alive) setSavedPrices(prices); }
+        catch { /* Не выдаём текущую цену мероприятия за сохранённую стоимость. */ }
+      }
+    }).catch(e => { if (alive) { setData(null); setError(e instanceof AuthError ? e.code : 'UNAVAILABLE'); } }).finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [auth.client, auth.profile?.id, revision]);
   const rows = useMemo(() => (data ?? []).filter(item => {
@@ -129,16 +139,20 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
     {logoutError && <Text accessibilityRole="alert" style={styles.error}>{t.logoutError}</Text>}
     <View style={styles.segment}>{[false, true].map(value => <TouchableOpacity key={String(value)} accessibilityRole="tab" accessibilityState={{ selected: history === value }} onPress={() => setHistory(value)} style={[styles.segmentTab, history === value && styles.selected]}><Text style={styles.link}>{value ? t.history : t.upcoming}</Text></TouchableOpacity>)}</View>
     <TouchableOpacity accessibilityRole="button" disabled={loading} onPress={() => setRevision(value => value + 1)} style={styles.refresh}><Text style={styles.link}>{t.refresh} ↻</Text></TouchableOpacity>
-    {loading ? <View style={styles.empty}><ActivityIndicator color={colors.orange} /><Text style={styles.subtitle}>{t.loading}</Text></View> : error ? <View style={styles.empty}><Text accessibilityRole="alert" style={styles.error}>{authErrorText(language, error)}</Text></View> : rows.length === 0 ? <View style={styles.empty}><Text style={styles.name}>{t.empty}</Text><Text style={styles.subtitle}>{t.emptyHint}</Text><TouchableOpacity accessibilityRole="button" onPress={onBrowse} style={styles.open}><Text style={styles.link}>{t.browse} ›</Text></TouchableOpacity></View> : rows.map(item => <View style={styles.card} key={item.registrationId}>
+    {loading ? <View style={styles.empty}><ActivityIndicator color={colors.orange} /><Text style={styles.subtitle}>{t.loading}</Text></View> : error ? <View style={styles.empty}><Text accessibilityRole="alert" style={styles.error}>{authErrorText(language, error)}</Text></View> : rows.length === 0 ? <View style={styles.empty}><Text style={styles.name}>{t.empty}</Text><Text style={styles.subtitle}>{t.emptyHint}</Text><TouchableOpacity accessibilityRole="button" onPress={onBrowse} style={styles.open}><Text style={styles.link}>{t.browse} ›</Text></TouchableOpacity></View> : rows.map(item => {
+      const saved = item.active && item.status !== null && item.event.type === 'CANCHA_ABIERTA' ? savedPrices.find(price => price.eventId === item.event.id) : undefined;
+      return <View style={styles.card} key={item.registrationId}>
       {item.status !== null && <Text style={[styles.status, ['WAITLIST', 'WAITLIST_INVITED'].includes(item.status) && styles.wait]}>{t[item.active ? item.status : 'CANCELLED'] ?? item.status}</Text>}
       <Text style={styles.eventTitle}>{messages[language][item.event.type]}</Text>
       <Text style={styles.date}>{eventDate(item.event.startsAt, item.event.timeZone, language)}</Text>
       <Text style={styles.subtitle}>{item.event.club.name}</Text>
       {item.waitlistPosition != null && item.active && <Text style={styles.subtitle}>{t.waitPosition}: {item.waitlistPosition}</Text>}
-      <View style={styles.bottom}><Text style={styles.price}>{eventPrice(item.event, language)}</Text><TouchableOpacity accessibilityRole="link" onPress={() => openAppUrl(item.event.websiteUrl)} style={styles.open}><Text style={styles.link}>{t.open} ↗</Text></TouchableOpacity></View>
+      <View style={styles.bottom}><View style={{ flex: 1 }}><Text style={styles.price}>{saved ? priceText(saved.price, language) : item.event.type === 'CANCHA_ABIERTA' ? bt.priceOnSite : eventPrice(item.event, language)}</Text>
+        {saved && <Text style={styles.subtitle}>{saved.price.tariffCode === 'THREE_HOURS' ? bt.threeHours : saved.price.tariffCode === 'FIVE_HOURS' ? bt.fiveHours : bt.savedPrice}{saved.price.earlyBooking ? ` · ${bt.earlyPrice} −${saved.price.discountPercentage}%` : ''}</Text>}
+        {saved?.preliminary && <Text style={styles.subtitle}>{bt.preliminaryPrice}</Text>}</View><TouchableOpacity accessibilityRole="link" onPress={() => openAppUrl(item.event.websiteUrl)} style={styles.open}><Text style={styles.link}>{t.open} ↗</Text></TouchableOpacity></View>
       {cancellable(item) && cancelling !== item.event.id && <TouchableOpacity accessibilityRole="button" onPress={() => setCancelling(item.event.id)} style={styles.cancelLink}><Text style={[styles.link, styles.cancelLinkText]}>{bt.cancelAction}</Text></TouchableOpacity>}
       {cancelling === item.event.id && <CancelBookingPanel tournamentId={item.event.id} booking={auth.booking} language={language} onClose={() => setCancelling(null)} onCancelled={() => { setCancelling(null); setRevision(value => value + 1); }} />}
-    </View>)}
+    </View>; })}
   </ScrollView>;
 }
 const styles = StyleSheet.create({
