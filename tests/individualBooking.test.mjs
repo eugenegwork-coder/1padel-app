@@ -5,12 +5,15 @@ import { createIndividualBooking, bookingQuote, cancellationQuote, cancellationD
 import { bookingCopy } from '../src/bookingCopy.ts';
 
 function fixture() {
-  const state = { event: { id: 42, name: 'Training', type: 'PADEL_CLINIC', modality: 'INDIVIDUAL', gender: 'MASCULINO', level: 'C9_C8', status: 'REGISTRO_ABIERTO', registrationOpen: true, startsAt: new Date(Date.now() + 4 * 86400000).toISOString(), timeZone: 'America/Argentina/Buenos_Aires', club: { id: 1, name: 'Test club' }, price: 43000, currency: 'ARS', available: 1, cancellationDeadline: null }, rows: [], hasContact: true, writes: 0, saves: 0, cancels: 0, result: { success: true, status: 'CONFIRMED', waitlistPosition: null }, cancelResult: { success: true, message: 'cancelled' } };
+  const state = { event: { id: 42, name: 'Training', type: 'PADEL_CLINIC', modality: 'INDIVIDUAL', gender: 'MASCULINO', level: 'C9_C8', status: 'REGISTRO_ABIERTO', registrationOpen: true, startsAt: new Date(Date.now() + 4 * 86400000).toISOString(), timeZone: 'America/Argentina/Buenos_Aires', club: { id: 1, name: 'Test club' }, price: 43000, currency: 'ARS', available: 1, cancellationDeadline: null }, rows: [], hasContact: true, writes: 0, saves: 0, cancels: 0, cancellationVersion: 0, result: { success: true, status: 'CONFIRMED', waitlistPosition: null }, cancelResult: { success: true, message: 'cancelled' } };
   const transport = {
     details: async () => ({ ...state.event }), registrations: async () => [...state.rows], contactStatus: async () => ({ hasContact: state.hasContact }),
+    myRegistration: async () => state.rows.length ? { registered: true, registrationId: 123, status: state.rows[0].status, waitlistPosition: state.rows[0].waitlistPosition, cancellationVersion: state.cancellationVersion } : { registered: false },
+    bookingPrices: async () => ({ configured: false, enabled: false, familyHint: false, tariffs: [], registrationPrices: [] }),
+    reviewCancha: async () => { throw new Error('unexpected'); }, confirmCancha: async () => { throw new Error('unexpected'); },
     saveContact: async () => { state.saves++; state.hasContact = true; return { success: true }; },
     registerIndividual: async () => { state.writes++; return state.result; },
-    cancelIndividual: async () => { state.cancels++; state.rows = []; return state.cancelResult; },
+    cancelIndividual: async (_id, version) => { assert.equal(version, state.cancellationVersion); state.cancels++; state.rows = []; return state.cancelResult; },
   };
   return { state, transport, client: createIndividualBooking(transport), row: (status = 'CONFIRMED', waitlistPosition = status === 'WAITLIST' ? 3 : null) => ({ event: state.event, active: true, status, waitlistPosition }) };
 }
@@ -114,12 +117,12 @@ test('contact save accepts either channel, validates both, and does not register
 });
 test('cancel sends exactly one POST and clears the active registration', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
-  await f.client.cancel(42, cancellationQuote({ event: f.state.event, registration: f.state.rows[0] }));
+  await f.client.cancel(42, cancellationQuote(await f.client.loadCancellation(42)));
   assert.equal(f.state.cancels, 1); assert.equal(f.state.rows.length, 0);
 });
 test('cancel works for a waitlisted registration too', async () => {
   const f = fixture(); f.state.rows = [f.row('WAITLIST')];
-  await f.client.cancel(42, cancellationQuote({ event: f.state.event, registration: f.state.rows[0] }));
+  await f.client.cancel(42, cancellationQuote(await f.client.loadCancellation(42)));
   assert.equal(f.state.cancels, 1);
 });
 test('cancel without an existing active registration is rejected without a network call', async () => {
@@ -130,47 +133,47 @@ test('cancel without an existing active registration is rejected without a netwo
 test('cancel after the deadline is rejected without a network call', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
   f.state.event.cancellationDeadline = new Date(Date.now() - 1000).toISOString();
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   await assert.rejects(f.client.cancel(42, quote), { code: 'DEADLINE_PASSED' });
   assert.equal(f.state.cancels, 0);
 });
 test('a changed event between review and confirmation requires new review before cancelling', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   f.state.event.price = 50000;
   await assert.rejects(f.client.cancel(42, quote), { code: 'CHANGED' });
   assert.equal(f.state.cancels, 0);
 });
 test('a status change between review and confirmation requires new review before cancelling', async () => {
   const f = fixture(); f.state.rows = [f.row('WAITLIST')];
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   f.state.rows = [f.row('CONFIRMED')];
   await assert.rejects(f.client.cancel(42, quote), { code: 'CHANGED' });
   assert.equal(f.state.cancels, 0);
 });
 test('the reverse status change (confirmed back to waitlisted) also requires new review before cancelling', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   f.state.rows = [f.row('WAITLIST')];
   await assert.rejects(f.client.cancel(42, quote), { code: 'CHANGED' });
   assert.equal(f.state.cancels, 0);
 });
 test('a waitlist position change between review and confirmation also requires new review', async () => {
   const f = fixture(); f.state.rows = [f.row('WAITLIST', 3)];
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   f.state.rows = [f.row('WAITLIST', 1)];
   await assert.rejects(f.client.cancel(42, quote), { code: 'CHANGED' });
   assert.equal(f.state.cancels, 0);
 });
 test('a non-individual event cannot be cancelled through this flow', async () => {
   const f = fixture(); f.state.event.modality = 'DOBLES'; f.state.rows = [f.row('CONFIRMED')];
-  await assert.rejects(f.client.cancel(42, cancellationQuote({ event: f.state.event, registration: f.state.rows[0] })), { code: 'NOT_INDIVIDUAL' });
+  await assert.rejects(f.client.cancel(42, cancellationQuote(await f.client.loadCancellation(42))), { code: 'NOT_INDIVIDUAL' });
   assert.equal(f.state.cancels, 0);
 });
 test('duplicate cancel tap is blocked while a request is in flight', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')]; let respond;
   f.transport.cancelIndividual = () => { f.state.cancels++; return new Promise(resolve => { respond = resolve; }); };
-  const client = createIndividualBooking(f.transport); const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const client = createIndividualBooking(f.transport); const quote = cancellationQuote(await f.client.loadCancellation(42));
   const first = client.cancel(42, quote);
   await assert.rejects(client.cancel(42, quote), { code: 'BUSY' });
   await new Promise(resolve => setImmediate(resolve)); respond(f.state.cancelResult); await first;
@@ -178,7 +181,7 @@ test('duplicate cancel tap is blocked while a request is in flight', async () =>
 });
 test('network loss after the cancellation commits: reconcileCancellation finds it gone, never repeats the request', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   f.transport.cancelIndividual = async () => { f.state.cancels++; f.state.rows = []; throw new AuthError('NETWORK'); };
   const client = createIndividualBooking(f.transport);
   await assert.rejects(client.cancel(42, quote), { code: 'UNCERTAIN' });
@@ -188,7 +191,7 @@ test('network loss after the cancellation commits: reconcileCancellation finds i
 });
 test('an active registration still present after a timeout does not permit an automatic resend', async () => {
   const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
-  const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+  const quote = cancellationQuote(await f.client.loadCancellation(42));
   f.transport.cancelIndividual = async () => { f.state.cancels++; throw new AuthError('NETWORK'); };
   const client = createIndividualBooking(f.transport);
   await assert.rejects(client.cancel(42, quote), { code: 'UNCERTAIN' });
@@ -199,7 +202,7 @@ test('an active registration still present after a timeout does not permit an au
 test('malformed/unsuccessful cancellation responses are never treated as success', async () => {
   for (const reply of [{ success: false, message: 'no' }, {}, '<html>login</html>']) {
     const f = fixture(); f.state.rows = [f.row('CONFIRMED')]; f.state.cancelResult = reply;
-    const quote = cancellationQuote({ event: f.state.event, registration: f.state.rows[0] });
+    const quote = cancellationQuote(await f.client.loadCancellation(42));
     await assert.rejects(f.client.cancel(42, quote), { code: 'UNCERTAIN' });
     assert.equal(f.client.isUncertain(42), true);
   }
@@ -209,4 +212,24 @@ test('custom cancellation deadline is kept; default is start minus 24 hours', ()
   f.state.event.cancellationDeadline = '2030-01-01T12:00:00-03:00'; assert.equal(cancellationDeadline(f.state.event), f.state.event.cancellationDeadline);
   assert.deepEqual(Object.keys(bookingCopy.ru).sort(), Object.keys(bookingCopy.es).sort());
   assert.deepEqual(Object.keys(bookingCopy.ru).sort(), Object.keys(bookingCopy.en).sort());
+});
+
+
+test('cancellation version blocks a new registration even if event, status and queue position match', async () => {
+  const f = fixture(); f.state.rows = [f.row('CONFIRMED')];
+  const original = cancellationQuote(await f.client.loadCancellation(42));
+  f.state.cancellationVersion++;
+  await assert.rejects(f.client.cancel(42, original), { code: 'CHANGED' });
+  assert.equal(f.state.cancels, 0);
+  await f.client.cancel(42, cancellationQuote(await f.client.loadCancellation(42)));
+  assert.equal(f.state.cancels, 1);
+});
+test('missing, malformed or unavailable cancellation version never permits an unversioned write', async () => {
+  for (const version of [undefined, null, -1, '0', 0.1]) {
+    const f = fixture(); f.state.rows = [f.row()]; f.state.cancellationVersion = version;
+    const snapshot = await f.client.loadCancellation(42);
+    assert.equal(snapshot.cancellationVersion, undefined);
+    await assert.rejects(f.client.cancel(42, cancellationQuote(snapshot)), { code: 'CANCEL_VERSION_UNAVAILABLE' });
+    assert.equal(f.state.cancels, 0);
+  }
 });

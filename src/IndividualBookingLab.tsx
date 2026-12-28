@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import IndividualBookingScreen from './IndividualBookingScreen';
 import { AuthError, PlayerRequestError } from './auth';
+import type { CanchaPrice, SavedCanchaPrice } from './canchaBooking';
 import type { Registration } from './auth';
 import type { PublicTournament } from './schedule';
 import { createIndividualBooking } from './individualBooking';
@@ -16,7 +17,21 @@ function laboratory(scenario: Scenario, onWrite: () => void) {
   let hasContact = scenario !== 'Нужен контакт'; let detailReads = 0;
   const row = (status: 'CONFIRMED' | 'WAITLIST'): Registration => ({ event, registrationId: event.id, active: true, status, waitlistPosition: status === 'WAITLIST' ? 3 : null });
   let rows: Registration[] = scenario === 'Уже записан' ? [row('CONFIRMED')] : [];
+  const deadline = new Date(Date.now() + 86400000).toISOString();
+  const tariffs: CanchaPrice[] = [{ tariffCode: 'THREE_HOURS', durationMinutes: 180, standardAmount: 30000, currency: 'ARS', discountPercentage: 10, discountAmount: 3000, finalAmount: 27000, configurationRevision: 1, earlyBooking: true, offerDeadline: deadline },
+    { tariffCode: 'FIVE_HOURS', durationMinutes: 300, standardAmount: 40000, currency: 'ARS', discountPercentage: 10, discountAmount: 4000, finalAmount: 36000, configurationRevision: 1, earlyBooking: true, offerDeadline: deadline }];
+  let reviewed: CanchaPrice | undefined; let saved: SavedCanchaPrice | undefined;
+  let cancellationVersion = 0;
   const booking = createIndividualBooking({
+    myRegistration: async () => rows.length ? { registered: true, registrationId: 90002, status: rows[0].status, waitlistPosition: rows[0].waitlistPosition, cancellationVersion } : { registered: false },
+    bookingPrices: async () => ({ configured: true, enabled: true, familyHint: true, tariffs, registrationPrices: saved ? [saved] : [] }),
+    reviewCancha: async (_id, code) => { reviewed = tariffs.find(price => price.tariffCode === code); return { token: '12345678-1234-1234-1234-123456789abc', expiresAt: new Date(Date.now() + 600000).toISOString(), price: reviewed, status: 'CONFIRMED' }; },
+    confirmCancha: async () => {
+      if (!reviewed) throw new AuthError('CHANGED');
+      onWrite(); rows = [row('CONFIRMED')];
+      saved = { eventId: event.id, registrationId: 90002, version: 1, price: reviewed, preliminary: false };
+      return { success: true, status: 'CONFIRMED', waitlistPosition: null, registrationPrice: saved };
+    },
     details: async () => { if (scenario === 'Изменилась цена' && ++detailReads >= 2) event.price = 45000; return { ...event }; },
     registrations: async () => [...rows], contactStatus: async () => ({ hasContact }),
     saveContact: async () => { hasContact = true; return { success: true }; },
@@ -27,7 +42,7 @@ function laboratory(scenario: Scenario, onWrite: () => void) {
       if (scenario === 'Обрыв связи') throw new AuthError('NETWORK');
       return { success: true, status, waitlistPosition: status === 'WAITLIST' ? 3 : null };
     },
-    cancelIndividual: async () => { onWrite(); rows = []; return { success: true }; },
+    cancelIndividual: async () => { onWrite(); rows = []; saved = undefined; cancellationVersion++; return { success: true }; },
   });
   return { booking, rows: () => [...rows] };
 }
@@ -43,3 +58,4 @@ export default function IndividualBookingLab() {
   </SafeAreaView></SafeAreaProvider>;
 }
 const s = StyleSheet.create({ root: { flex: 1, backgroundColor: c.white }, header: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 10 }, brand: { fontWeight: '900', fontSize: 22, color: c.ink, letterSpacing: -1 }, label: { fontSize: 11, color: c.muted, lineHeight: 19 }, tabs: { flexGrow: 0, maxHeight: 56 }, tabContent: { paddingHorizontal: 16, paddingVertical: 8, gap: 7 }, tab: { paddingHorizontal: 12, borderRadius: 19, borderWidth: 1, borderColor: c.line, minHeight: 35, justifyContent: 'center' }, active: { backgroundColor: c.ink }, tabText: { fontSize: 11, color: c.ink, fontWeight: '600' }, counter: { fontSize: 10, color: c.muted, paddingHorizontal: 20, paddingBottom: 8 }, page: { flex: 1, backgroundColor: c.background, padding: 20 }, title: { fontSize: 20, fontWeight: '800', color: c.ink, marginBottom: 12 }, card: { borderRadius: 15, padding: 18, backgroundColor: c.white, marginVertical: 12 }, button: { backgroundColor: c.orange, padding: 15, borderRadius: 12, alignItems: 'center', marginVertical: 15 }, buttonText: { fontSize: 14, fontWeight: '700', color: c.white } });
+

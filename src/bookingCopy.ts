@@ -1,5 +1,6 @@
 export const bookingCopy = {
   ru: {
+    familyHint: 'Для семейного участия на 5 часов уточните условия у организатора.', tariffs: 'Тарифы', chooseTariff: 'Выберите длительность игры', threeHours: '3 часа', fiveHours: '5 часов', earlyPrice: 'Ранняя цена', standardPrice: 'Обычная цена', until: 'Действует до', reviewPrice: 'Проверить стоимость', reviewedPrice: 'Стоимость к подтверждению', reviewExpires: 'Подтверждение доступно до', savedPrice: 'Стоимость вашей записи', preliminaryPrice: 'Предварительная цена резерва — может измениться при переходе в основной состав.', priceUnavailable: 'Не удалось подтвердить тарифы. Обновите данные или откройте мероприятие на сайте.', priceOnBooking: 'Тарифы при записи', priceOnSite: 'Стоимость на сайте', cancelVersionUnavailable: 'Не удалось проверить версию вашей записи. Обновите данные или отмените на сайте.',
     title: 'Запись на мероприятие', back: 'Назад', loading: 'Проверяем мероприятие и вашу запись…', retry: 'Проверить ещё раз',
     person: 'Участник', individual: 'Индивидуально', price: 'Стоимость за человека', cancellation: 'Отмена доступна до',
     rules: 'Условия участия', finance: 'При поздней отмене участие оплачивается полностью. Если ваше место займёт и оплатит другой игрок, оплата не взимается или возвращается.',
@@ -26,6 +27,7 @@ export const bookingCopy = {
     cancelStillActive: 'Запись пока активна. Не отправляйте отмену повторно: первый запрос мог ещё обрабатываться.', cancelRejected: 'Сайт не принял отмену.',
   },
   es: {
+    familyHint: 'Para participar en familia durante 5 horas, consultá las condiciones con el organizador.', tariffs: 'Tarifas', chooseTariff: 'Elegí la duración del juego', threeHours: '3 horas', fiveHours: '5 horas', earlyPrice: 'Precio anticipado', standardPrice: 'Precio normal', until: 'Válido hasta', reviewPrice: 'Revisar el precio', reviewedPrice: 'Precio a confirmar', reviewExpires: 'Podés confirmar hasta', savedPrice: 'Precio de tu inscripción', preliminaryPrice: 'Precio provisional de reserva: puede cambiar al ingresar a la lista principal.', priceUnavailable: 'No pudimos verificar las tarifas. Actualizá los datos o abrí el evento en la web.', priceOnBooking: 'Tarifas al inscribirte', priceOnSite: 'Precio en la web', cancelVersionUnavailable: 'No pudimos verificar la versión de tu inscripción. Actualizá los datos o cancelá en la web.',
     title: 'Inscripción al evento', back: 'Volver', loading: 'Revisando el evento y tu inscripción…', retry: 'Volver a comprobar',
     person: 'Participante', individual: 'Individual', price: 'Precio por persona', cancellation: 'Podés cancelar hasta',
     rules: 'Condiciones', finance: 'Si cancelás después del plazo, debés abonar la inscripción completa. Si otro jugador ocupa y paga tu lugar, no se cobra o se reintegra el importe.',
@@ -49,6 +51,7 @@ export const bookingCopy = {
     cancelStillActive: 'Tu inscripción sigue activa. No envíes otra cancelación: la primera podría seguir procesándose.', cancelRejected: 'La web no aceptó la cancelación.',
   },
   en: {
+    familyHint: 'For a 5-hour family booking, ask the organiser about the conditions.', tariffs: 'Tariffs', chooseTariff: 'Choose playing time', threeHours: '3 hours', fiveHours: '5 hours', earlyPrice: 'Early booking price', standardPrice: 'Standard price', until: 'Valid until', reviewPrice: 'Review price', reviewedPrice: 'Price to confirm', reviewExpires: 'Confirm before', savedPrice: 'Your registration price', preliminaryPrice: 'Provisional waitlist price — it may change when your place is confirmed.', priceUnavailable: 'We could not verify the tariffs. Refresh or open the event on the website.', priceOnBooking: 'Tariffs at registration', priceOnSite: 'Price on website', cancelVersionUnavailable: 'We could not verify your registration version. Refresh or cancel on the website.',
     title: 'Event registration', back: 'Back', loading: 'Checking the event and your registration…', retry: 'Check again',
     person: 'Participant', individual: 'Individual', price: 'Price per person', cancellation: 'Cancellation available until',
     rules: 'Participation terms', finance: 'Late cancellation requires full payment. If another player takes and pays for your place, you will not be charged or will receive a refund.',
@@ -72,3 +75,4 @@ export const bookingCopy = {
     cancelStillActive: 'Your registration is still active. Do not send another cancellation: the first may still be processing.', cancelRejected: 'The website rejected the cancellation.',
   },
 };
+

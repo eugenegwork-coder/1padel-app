@@ -28,7 +28,7 @@ export class PlayerRequestError extends AuthError {
     this.needLevel = data.needLevel === true;
   }
 }
-type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean };
+type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean; canchaMutation?: boolean; cancellationVersion?: number };
 type Store = { get: () => Promise<string | null>; set: (token: string | null) => Promise<void> };
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function text(value: unknown): value is string { return typeof value === 'string' && value.length > 0; }
@@ -126,7 +126,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(base + path, { method: options.method ?? (body === undefined ? 'GET' : 'POST'),
-        headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+        headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}), ...(options.cancellationVersion === undefined ? {} : { 'If-Registration-Version': String(options.cancellationVersion) }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }), credentials: 'omit', cache: 'no-store', redirect: 'manual', signal: controller.signal });
       // Без действующего токена сервер не отвечает 401, а редиректит /api/** на /login.
       if (response.type === 'opaqueredirect' || response.status === 0 || response.status >= 300 && response.status < 400) throw new AuthError('SESSION_EXPIRED');
@@ -135,6 +135,8 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       if (response.status === 204 && options.allowNoContent) return null;
       if (!response.ok) {
         // A pair-terms conflict is an explicit rejection, never an ambiguous write or automatic retry.
+        if (options.canchaMutation && response.status === 409) throw new AuthError('CHANGED');
+        if (options.canchaMutation && response.status === 422) throw new AuthError('CANCHA_UNAVAILABLE');
         if (options.pairMutation && response.status === 409) throw new AuthError('PAIR_TERMS_CHANGED');
         if (options.business && response.status === 400 && isJson) throw new PlayerRequestError(await response.json());
         if (options.business && response.status === 403) throw new AuthError('FORBIDDEN');
@@ -233,9 +235,22 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
       return authorized(`/players/tournaments/${tournamentId}/register`, { method: 'POST', business: true });
     },
-    async cancelIndividual(tournamentId: number) {
+    async cancelIndividual(tournamentId: number, cancellationVersion: number) {
+      if (!Number.isSafeInteger(tournamentId) || tournamentId < 1 || !Number.isSafeInteger(cancellationVersion) || cancellationVersion < 0) throw new AuthError('UNAVAILABLE');
+      return authorized(`/players/tournaments/${tournamentId}/cancel`, { method: 'POST', business: true, cancellationVersion });
+    },
+    async bookingPrices(tournamentId: number) {
       if (!Number.isSafeInteger(tournamentId) || tournamentId < 1) throw new AuthError('UNAVAILABLE');
-      return authorized(`/players/tournaments/${tournamentId}/cancel`, { method: 'POST', business: true });
+      return authorized(`/api/tournaments/${tournamentId}/booking-prices`);
+    },
+    async ownCanchaPrices() { return authorized('/players/booking-prices'); },
+    async reviewCancha(tournamentId: number, tariffCode: 'THREE_HOURS' | 'FIVE_HOURS') {
+      if (!Number.isSafeInteger(tournamentId) || tournamentId < 1 || !['THREE_HOURS', 'FIVE_HOURS'].includes(tariffCode)) throw new AuthError('UNAVAILABLE');
+      return authorized(`/players/tournaments/${tournamentId}/booking-review`, { method: 'POST', body: { tariffCode }, business: true, canchaMutation: true });
+    },
+    async confirmCancha(tournamentId: number, token: string) {
+      if (!Number.isSafeInteger(tournamentId) || tournamentId < 1 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) throw new AuthError('UNAVAILABLE');
+      return authorized(`/players/tournaments/${tournamentId}/booking-confirm`, { method: 'POST', body: { token }, business: true, canchaMutation: true });
     },
     // LFPT-0706/LFPT-0707: estado de la propia inscripción (individual o en pareja) para un evento.
     async myRegistration(tournamentId: number) {

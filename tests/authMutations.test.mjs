@@ -30,19 +30,20 @@ test('business flags and rejection text survive JSON 400 and success=false', asy
 });
 test('authenticated cancellation sends one empty POST over HTTPS with no cookies or player ID', async () => {
   const f = fixture(() => json({ success: true, message: 'Cancelled' })); await f.client.login(player.email, 'test-only-password');
-  await f.client.cancelIndividual(42);
+  await f.client.cancelIndividual(42, 0);
   const call = f.calls.at(-1); assert.equal(call.url, 'https://1-padel.com/players/tournaments/42/cancel');
   assert.equal(call.init.method, 'POST'); assert.equal(call.init.body, undefined); assert.equal(call.init.credentials, 'omit');
   assert.equal(call.init.headers.Authorization, 'Bearer test-access');
+  assert.equal(call.init.headers['If-Registration-Version'], '0');
   assert.equal(f.calls.filter(call => call.init.method === 'POST' && call.url.endsWith('/cancel')).length, 1);
 });
 test('cancellation rejection text (deadline passed) survives JSON 400', async () => {
   const f = fixture(() => json({ success: false, message: 'Cannot cancel registration after deadline' }, 400)); await f.client.login(player.email, 'test-only-password');
-  await assert.rejects(f.client.cancelIndividual(42), error => error.code === 'REJECTED' && error.detail === 'Cannot cancel registration after deadline');
+  await assert.rejects(f.client.cancelIndividual(42, 0), error => error.code === 'REJECTED' && error.detail === 'Cannot cancel registration after deadline');
 });
 test('401 on cancellation renews tokens but does not replay the mutation', async () => {
   const f = fixture(() => json({}, 401)); await f.client.login(player.email, 'test-only-password');
-  await assert.rejects(f.client.cancelIndividual(42), { code: 'REVIEW_REQUIRED' });
+  await assert.rejects(f.client.cancelIndividual(42, 0), { code: 'REVIEW_REQUIRED' });
   assert.equal(f.calls.filter(call => call.url.endsWith('/cancel')).length, 1);
 });
 test('401 renews tokens but does not replay a mutation; 403 does not falsely classify player as organizer', async () => {
@@ -153,5 +154,29 @@ test('a 409 from either pair mutation requires a new review and is not replayed,
     const before = f.calls.length;
     await assert.rejects(f.client[method](42, { isExistingUser: true, existingUserId: 9, nombre: 'Ana', apellido: 'Gomez', pairTermsToken: 'stale' }), { code: 'PAIR_TERMS_CHANGED' });
     assert.equal(f.calls.length, before + 1);
+  }
+});
+
+test('Cancha API reads tariffs and saved prices with bearer, posts only tariff code then token', async () => {
+  const f = fixture(() => json({})); await f.client.login(player.email, 'test-only-password');
+  const reviewToken = '12345678-1234-1234-1234-123456789abc';
+  await f.client.bookingPrices(42); await f.client.ownCanchaPrices();
+  await f.client.reviewCancha(42, 'FIVE_HOURS'); await f.client.confirmCancha(42, reviewToken);
+  const calls = f.calls.slice(-4);
+  assert.deepEqual(calls.map(call => [new URL(call.url).pathname, call.init.method]), [
+    ['/api/tournaments/42/booking-prices', 'GET'], ['/players/booking-prices', 'GET'],
+    ['/players/tournaments/42/booking-review', 'POST'], ['/players/tournaments/42/booking-confirm', 'POST']]);
+  assert.deepEqual(JSON.parse(calls[2].init.body), { tariffCode: 'FIVE_HOURS' });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { token: reviewToken });
+  for (const call of calls) { assert.equal(call.init.credentials, 'omit'); assert.equal(call.init.headers.Authorization, 'Bearer test-access'); }
+});
+test('Cancha 409, 422 and 401 never replay confirmation; invalid token/version never sends anything', async () => {
+  for (const [status, code] of [[409, 'CHANGED'], [422, 'CANCHA_UNAVAILABLE'], [401, 'REVIEW_REQUIRED']]) {
+    const f = fixture(() => json({ code }, status)); await f.client.login(player.email, 'test-only-password');
+    await assert.rejects(f.client.confirmCancha(42, '12345678-1234-1234-1234-123456789abc'), { code });
+    assert.equal(f.calls.filter(call => call.url.endsWith('/booking-confirm')).length, 1);
+    await assert.rejects(f.client.confirmCancha(42, 'bad'), { code: 'UNAVAILABLE' });
+    await assert.rejects(f.client.cancelIndividual(42, undefined), { code: 'UNAVAILABLE' });
+    assert.equal(f.calls.filter(call => call.url.endsWith('/cancel')).length, 0);
   }
 });
