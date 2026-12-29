@@ -6,14 +6,15 @@ import { eventDate } from './schedule';
 import { AuthError, PlayerRequestError } from './auth';
 import { BookingError, cancellationDeadline, cancellationQuote, isIndividualEvent } from './individualBooking';
 import type { BookingSnapshot, createIndividualBooking } from './individualBooking';
+import { matchesCancellationCycle } from './myEvents';
 import { bookingCopy } from './bookingCopy';
 import { messages } from './copy';
 import { colors as c } from './theme';
 
 // Панель встроена в карточку «Моих мероприятий», не отдельный экран: отмена проще записи
 // (нет формы контакта/уровня), полноэкранный переход избыточен (LFPT-0666).
-export default function CancelBookingPanel({ tournamentId, booking, language, onClose, onCancelled }: {
-  tournamentId: number; booking: ReturnType<typeof createIndividualBooking>; language: Language; onClose: () => void; onCancelled: () => void;
+export default function CancelBookingPanel({ tournamentId, booking, language, onClose, onCancelled, expectedCycle }: {
+  tournamentId: number; booking: ReturnType<typeof createIndividualBooking>; language: Language; onClose: () => void; onCancelled: () => void; expectedCycle?: { registrationId: number; version: number };
 }) {
   const t = bookingCopy[language];
   const [snapshot, setSnapshot] = useState<BookingSnapshot | null>(null);
@@ -55,6 +56,7 @@ export default function CancelBookingPanel({ tournamentId, booking, language, on
   const individual = !!event && isIndividualEvent(event);
   const registration = snapshot?.registration;
   const active = !!registration && ['CONFIRMED', 'WAITLIST'].includes(registration.status ?? '');
+  const cycleChanged = !!expectedCycle && !!snapshot && !matchesCancellationCycle(expectedCycle, snapshot);
   const versionAvailable = snapshot?.cancellationVersion !== undefined && snapshot?.cancellationRegistrationId !== undefined;
   const deadlinePassed = !!event && Date.now() >= Date.parse(cancellationDeadline(event));
   let errorText = t.unavailable;
@@ -87,18 +89,19 @@ export default function CancelBookingPanel({ tournamentId, booking, language, on
       {!individual && <Text accessibilityRole="alert" style={s.error}>{t.notIndividual}</Text>}
       {individual && !active && <Text accessibilityRole="alert" style={s.error}>{t.cancelNoRegistration}</Text>}
       {individual && active && deadlinePassed && <Text accessibilityRole="alert" style={s.error}>{t.cancelDeadlinePassed}</Text>}
-      {individual && active && !deadlinePassed && !versionAvailable && <Text accessibilityRole="alert" style={s.error}>{t.cancelVersionUnavailable}</Text>}
-      {individual && active && !deadlinePassed && versionAvailable && <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: accepted, disabled: busy }} disabled={busy} onPress={() => setAccepted(value => !value)} style={s.checkRow}>
+      {cycleChanged && <Text accessibilityRole="alert" style={s.error}>{t.changed}</Text>}
+      {individual && active && !deadlinePassed && !cycleChanged && !versionAvailable && <Text accessibilityRole="alert" style={s.error}>{t.cancelVersionUnavailable}</Text>}
+      {individual && active && !deadlinePassed && !cycleChanged && versionAvailable && <TouchableOpacity accessibilityRole="checkbox" accessibilityState={{ checked: accepted, disabled: busy }} disabled={busy} onPress={() => setAccepted(value => !value)} style={s.checkRow}>
         <View style={[s.checkbox, accepted && s.checked]}><Text style={s.check}>{accepted ? '✓' : ''}</Text></View><Text style={s.consent}>{t.cancelConsent}</Text>
       </TouchableOpacity>}
       <TouchableOpacity accessibilityRole="link" onPress={() => void external(event.websiteUrl)} style={s.textButton}><Text style={s.link}>{t.conditions} ↗</Text></TouchableOpacity>
     </>}
     {error && !uncertain && <Text accessibilityRole="alert" style={s.error}>{errorText}</Text>}
     {!loading && (error || (active && !versionAvailable)) && !uncertain && !done && <Button secondary title={t.retry} disabled={busy} onPress={() => void check()} />}
-    {!loading && !done && !uncertain && individual && active && !deadlinePassed && versionAvailable && <View style={s.row}>
+    {!loading && !done && !uncertain && individual && active && !deadlinePassed && !cycleChanged && versionAvailable && <View style={s.row}>
       <Button secondary title={t.cancelKeep} disabled={busy} onPress={onClose} />
       <Button title={busy ? t.cancelling : t.cancelConfirm} disabled={busy || !accepted} onPress={() => {
-        if (!snapshot || !accepted) return;
+        if (!snapshot || !accepted || (expectedCycle && !matchesCancellationCycle(expectedCycle, snapshot))) return;
         const started = version.current;
         void perform(async () => { await booking.cancel(tournamentId, cancellationQuote(snapshot)); if (started === version.current) setDone(true); });
       }} />
