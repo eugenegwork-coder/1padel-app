@@ -13,6 +13,7 @@ export type Registration = { registrationId: number; status: string | null; acti
 // nombre/apellido son @NotBlank en el servidor incluso con existingUserId (no se usan para resolver
 // al jugador, pero la validación los exige igual) — se envían también para el compañero existente.
 export type PartnerPayload = ({ isExistingUser: true; existingUserId: number; nombre: string; apellido: string } | { isExistingUser: false; nombre: string; apellido: string; telefono: string; telegramUsername?: string }) & { pairTermsToken?: string };
+export type ReplacementPayload = { nombre: string; apellido: string; existingUserId?: number; telefono?: string };
 export const registrationStatuses = ['CONFIRMED', 'WAITLIST', 'WAITLIST_INVITED', 'CANCELLED', 'PARTICIPATED', 'PENDING_PARTNER', 'PARTNER_INVITED', 'PAIR_REGISTERED', 'SOLO_ADD_LATER', 'SOLO_SEARCH', 'SOLO_EXPIRED'] as const;
 export class AuthError extends Error {
   code: string;
@@ -28,7 +29,7 @@ export class PlayerRequestError extends AuthError {
     this.needLevel = data.needLevel === true;
   }
 }
-type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean; canchaMutation?: boolean; cancellationVersion?: number; eventOverviewRead?: boolean };
+type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH' | 'PUT'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean; canchaMutation?: boolean; cancellationVersion?: number; eventOverviewRead?: boolean; eventAction?: boolean };
 type Store = { get: () => Promise<string | null>; set: (token: string | null) => Promise<void> };
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function text(value: unknown): value is string { return typeof value === 'string' && value.length > 0; }
@@ -134,6 +135,9 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       const isJson = response.headers.get('content-type')?.includes('application/json');
       if (response.status === 204 && options.allowNoContent) return null;
       if (!response.ok) {
+        if (options.eventAction && [404, 409].includes(response.status)) throw new AuthError('CHANGED');
+        if (options.eventAction && response.status === 403) throw new AuthError('FORBIDDEN');
+        if (options.eventAction && response.status === 400 && !isJson) throw new AuthError('REJECTED');
         if (options.eventOverviewRead && [404, 405].includes(response.status)) throw new AuthError('EVENT_OVERVIEW_UNSUPPORTED');
         // A pair-terms conflict is an explicit rejection, never an ambiguous write or automatic retry.
         if (options.canchaMutation && response.status === 409) throw new AuthError('CHANGED');
@@ -213,7 +217,39 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
     try { return parseProfile(await authorized('/api/auth/me')); }
     catch (error) { if (error instanceof AuthError && error.code === 'PLAYER_REQUIRED') { await clear(); } throw error; }
   }
+  function positive(id: number) { if (!Number.isSafeInteger(id) || id < 1) throw new AuthError('UNAVAILABLE'); }
+  function version(value: number) { if (!Number.isSafeInteger(value) || value < 0) throw new AuthError('UNAVAILABLE'); }
+  function uuid(value: string) { if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) throw new AuthError('UNAVAILABLE'); }
   return {
+    async eventWithdraw(registrationId: number, cycle: number) {
+      positive(registrationId); version(cycle);
+      return authorized(`/api/players/me/events/${registrationId}/withdraw`, { method: 'POST', body: { version: cycle }, allowNoContent: true, eventAction: true, business: true });
+    },
+    async eventVisibility(registrationId: number, cycle: number, shareContacts: boolean) {
+      positive(registrationId); version(cycle); if (typeof shareContacts !== 'boolean') throw new AuthError('UNAVAILABLE');
+      return authorized(`/api/players/me/events/${registrationId}/contact-visibility`, { method: 'PUT', body: { version: cycle, shareContacts }, allowNoContent: true, eventAction: true, business: true });
+    },
+    async eventReplacementSearch(tournamentId: number, enabled: boolean) {
+      positive(tournamentId); if (typeof enabled !== 'boolean') throw new AuthError('UNAVAILABLE');
+      return authorized(`/api/players/me/tournaments/${tournamentId}/replacement-search`, { method: 'PUT', body: { enabled }, allowNoContent: true, eventAction: true, business: true });
+    },
+    async participationReview(requestId: string) {
+      uuid(requestId); return authorized(`/api/players/me/participation/${requestId}`, { method: 'GET', eventAction: true });
+    },
+    async participationAnswer(requestId: string, decision: 'CONFIRM' | 'DECLINE') {
+      uuid(requestId); if (!['CONFIRM', 'DECLINE'].includes(decision)) throw new AuthError('UNAVAILABLE');
+      return authorized(`/api/players/me/participation/${requestId}`, { method: 'POST', body: { decision }, eventAction: true, business: true });
+    },
+    async pairCancellationQuote(tournamentId: number) {
+      positive(tournamentId); return authorized(`/api/tournaments/double/${tournamentId}/pair-cancellation`, { method: 'GET', eventAction: true });
+    },
+    async pairCancellationConfirm(tournamentId: number, token: string) {
+      positive(tournamentId); uuid(token); return authorized(`/api/tournaments/double/${tournamentId}/pair-cancellation`, { method: 'POST', body: { token }, eventAction: true, business: true });
+    },
+    async replaceEventPartner(tournamentId: number, currentPartnerId: number, replacement: ReplacementPayload) {
+      positive(tournamentId); positive(currentPartnerId);
+      return authorized(`/api/tournaments/double/${tournamentId}/replace-partner`, { method: 'POST', body: { currentPartnerId, replacement }, allowNoContent: true, eventAction: true, business: true });
+    },
     async restore() { if (!(await store.get())) return null; await refresh(); return me(); },
     async login(email: string, password: string) {
       const started = ++epoch; refreshTask = null;

@@ -4,6 +4,11 @@ on:
     paths:
       - 'src/auth.ts'
       - 'src/myEvents.ts'
+      - 'src/eventManagement.ts'
+      - 'src/EventManagementPanel.tsx'
+      - 'src/eventManagementCopy.ts'
+      - 'tests/eventManagement.test.mjs'
+      - 'scripts/preview-event-management-integration.mjs'
       - 'src/MyEventsScreen.tsx'
       - 'scripts/preview-cabinet-integration.mjs'
       - 'scripts/preview-cabinet-browser.py'
@@ -54,6 +59,8 @@ jobs:
           python3 automation/ui-preview/preview.py up
       - name: Test mobile client against real synthetic account overview
         run: node mobile/scripts/preview-cabinet-integration.mjs backend
+      - name: Test real player registration management
+        run: node mobile/scripts/preview-event-management-integration.mjs backend
       - name: Stop only this preview
         if: always()
         working-directory: backend
