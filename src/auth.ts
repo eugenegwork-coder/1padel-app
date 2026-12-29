@@ -28,7 +28,7 @@ export class PlayerRequestError extends AuthError {
     this.needLevel = data.needLevel === true;
   }
 }
-type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean; canchaMutation?: boolean; cancellationVersion?: number };
+type PlayerRequest = { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown; business?: boolean; allowNoContent?: boolean; pairMutation?: boolean; canchaMutation?: boolean; cancellationVersion?: number; eventOverviewRead?: boolean };
 type Store = { get: () => Promise<string | null>; set: (token: string | null) => Promise<void> };
 function record(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function text(value: unknown): value is string { return typeof value === 'string' && value.length > 0; }
@@ -134,6 +134,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       const isJson = response.headers.get('content-type')?.includes('application/json');
       if (response.status === 204 && options.allowNoContent) return null;
       if (!response.ok) {
+        if (options.eventOverviewRead && [404, 405].includes(response.status)) throw new AuthError('EVENT_OVERVIEW_UNSUPPORTED');
         // A pair-terms conflict is an explicit rejection, never an ambiguous write or automatic retry.
         if (options.canchaMutation && response.status === 409) throw new AuthError('CHANGED');
         if (options.canchaMutation && response.status === 422) throw new AuthError('CANCHA_UNAVAILABLE');
@@ -226,6 +227,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       await accept(next, started);
       return me();
     },
+    async eventOverview() { return authorized('/api/players/me/events', { method: 'GET', eventOverviewRead: true }); },
     async registrations() { return parseRegistrations(await authorized('/api/players/me/tournaments'), base); },
     async contactStatus() { return authorized('/api/players/me/contact-status'); },
     async saveContact(value: { telefono?: string; telegramUsername?: string }) {

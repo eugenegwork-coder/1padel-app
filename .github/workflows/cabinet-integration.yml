@@ -1,0 +1,93 @@
+name: Isolated player events cabinet integration
+on:
+  pull_request:
+    paths:
+      - 'src/auth.ts'
+      - 'src/myEvents.ts'
+      - 'src/MyEventsScreen.tsx'
+      - 'scripts/preview-cabinet-integration.mjs'
+      - 'scripts/preview-cabinet-browser.py'
+      - 'src/myEventsCopy.ts'
+      - 'src/CancelBookingPanel.tsx'
+      - '.github/workflows/cabinet-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cabinet-integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cabinet-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mobile
+      - uses: actions/checkout@v4
+        with:
+          repository: UstinKO/padel-core-service
+          ref: 944569e64a85d80c5efb32e76d14e885a8d16d6f
+          path: backend
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Prepare isolated preview
+        working-directory: backend
+        run: |
+          python3 automation/ui-preview/preview.py init --port 18116
+          sed -i '/SPRING_PROFILES_ACTIVE: preview/a\      CANCHA_BOOKING_WEB_ENABLED: "true"' automation/ui-preview/compose.yml
+          python3 automation/ui-preview/preview.py config
+      - name: Build the pinned backend
+        working-directory: backend
+        run: ./mvnw -B -DskipTests package
+      - name: Start preview with separate PostgreSQL and Mailpit
+        working-directory: backend
+        run: |
+          python3 automation/ui-preview/preview.py build --built-jar
+          python3 automation/ui-preview/preview.py up
+      - name: Test mobile client against real synthetic account overview
+        run: node mobile/scripts/preview-cabinet-integration.mjs backend
+      - name: Stop only this preview
+        if: always()
+        working-directory: backend
+        run: |
+          if test -f automation/ui-preview/runtime/state.json; then
+            python3 automation/ui-preview/preview.py stop
+          fi
+  cabinet-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:web
+        env:
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_PUBLIC_DEVICE_PREVIEW: '1'
+          EXPO_PUBLIC_API_BASE_URL: https://preview.invalid
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+      - run: python scripts/preview-cabinet-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cabinet-browser-preview
+          path: cabinet-preview/
+          retention-days: 14
