@@ -21,7 +21,7 @@ entry = dict(event=event, registrationId=175, version=1, registrationStatus="CON
 past = dict(entry, registrationStatus="CANCELLED", mode=None, partnerName=None, participationStatus="NOT_REQUIRED",
             participation=[], replacementNeeded=False, replacementSearch=False, shareContacts=False, paymentStatus=None,
             availableActions=[], cancellations=[dict(eventId="13579aaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", tournamentId=42,
-               registrationId=175, version=0, cancelledAt="2029-12-01T12:30:00", initiator="PLAYER",
+               registrationId=175, version=1, cancelledAt="2029-12-01T12:30:00", initiator="PLAYER",
                scope="PARTICIPANT", reasonCode="PARTICIPANT_WITHDRAWAL", organizerComment=None)])
 server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(SimpleHTTPRequestHandler, directory=str(root / "dist")))
 threading.Thread(target=server.serve_forever, daemon=True).start()

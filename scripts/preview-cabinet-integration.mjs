@@ -154,7 +154,8 @@ assert.equal(cancelled.source, 'overview');
 assert(!cancelled.overview.upcoming.some(row => row.event.id === eventId));
 const record = cancelled.overview.history.find(row => row.event.id === eventId);
 assert(record && record.registrationStatus === 'CANCELLED');
-assert(record.cancellations.some(row => row.registrationId === card.registrationId && row.version === card.version));
+// The server stores the incremented cancellation version, not the submitted pre-cancel version.
+assert(record.cancellations.some(row => row.registrationId === card.registrationId && row.version === card.version + 1));
 assert.equal(record.availableActions.length, 0);
 assert.equal(savedPriceFor(record, cancelled.savedPrices), undefined);
 const next = await first.booking.load(eventId);
@@ -164,7 +165,7 @@ assert.equal(rejoined.source, 'overview');
 const active = rejoined.overview.upcoming.find(row => row.event.id === eventId);
 assert(active && active.registrationId === card.registrationId && active.version === card.version + 1);
 const prior = rejoined.overview.history.find(row => row.event.id === eventId);
-assert(prior && prior.mode === null && prior.registrationStatus === 'CANCELLED' && prior.cancellations.some(row => row.version === card.version));
+assert(prior && prior.mode === null && prior.registrationStatus === 'CANCELLED' && prior.cancellations.some(row => row.version === active.version));
 assert.equal(prior.availableActions.length, 0);
 assert.equal(matchesCancellationCycle(card, await first.booking.loadCancellation(eventId)), false);
 assert.equal(savedPriceFor(active, rejoined.savedPrices).price.finalAmount, 27900);

@@ -10,7 +10,7 @@ const entry = (overrides = {}) => ({
   participationStatus: 'NOT_REQUIRED', participation: [], replacementNeeded: false, replacementSearch: false, shareContacts: false,
   paymentStatus: 'PAID', availableActions: ['WITHDRAW'], cancellations: [], cancellationDeadlinePassed: false, ...overrides,
 });
-const cancellation = { eventId: '13579aaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', tournamentId: 42, registrationId: 175, version: 0, cancelledAt: '2029-12-01T12:30:00', initiator: 'PLAYER', scope: 'PARTICIPANT', reasonCode: 'PARTICIPANT_WITHDRAWAL', organizerComment: null };
+const cancellation = { eventId: '13579aaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', tournamentId: 42, registrationId: 175, version: 1, cancelledAt: '2029-12-01T12:30:00', initiator: 'PLAYER', scope: 'PARTICIPANT', reasonCode: 'PARTICIPANT_WITHDRAWAL', organizerComment: null };
 const history = () => entry({ registrationStatus: 'CANCELLED', mode: null, paymentStatus: null, availableActions: [], cancellations: [cancellation] });
 const pair = () => entry({ event: { ...entry().event, modality: 'DOBLES' }, mode: 'PAIR', partnerName: 'Partner Test', availableActions: ['WITHDRAW', 'CANCEL_PAIR', 'SEARCH_REPLACEMENT'], replacementNeeded: true, replacementSearch: true,
   participationStatus: 'PENDING', participation: [{ requestId: 'aaaa0000-aaaa-4aaa-aaaa-aaaaaaaaaaaa', playerName: 'Partner Test', status: 'PENDING', delegated: true, availableActions: ['CONFIRM', 'DECLINE'] }] });
@@ -21,7 +21,7 @@ test('active and historical cycles of the same registration remain separate and 
   const view = parseEventOverview(overview());
   assert.equal(view.upcoming[0].registrationId, view.history[0].registrationId);
   assert.equal(view.upcoming[0].version, 1);
-  assert.equal(view.history[0].cancellations[0].version, 0);
+  assert.equal(view.history[0].cancellations[0].version, 1);
   assert.equal(view.history[0].mode, null);
   assert.equal(view.history[0].paymentStatus, null);
   assert.equal(view.upcoming[0].paymentStatus, 'PAID');
