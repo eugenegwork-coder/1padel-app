@@ -17,7 +17,7 @@ entry = dict(event=event, registrationId=175, version=1, registrationStatus="CON
              participation=[dict(requestId="aaaa0000-aaaa-4aaa-aaaa-aaaaaaaaaaaa", playerName="Synthetic partner",
                                  status="PENDING", delegated=True, availableActions=["CONFIRM", "DECLINE"])],
              replacementNeeded=True, replacementSearch=True, shareContacts=True, paymentStatus="PAID",
-             availableActions=["WITHDRAW", "CANCEL_PAIR", "SEARCH_REPLACEMENT"], cancellations=[], cancellationDeadlinePassed=False)
+             availableActions=["WITHDRAW", "CANCEL_PAIR", "SEARCH_REPLACEMENT", "CHANGE_CONTACT_VISIBILITY"], cancellations=[], cancellationDeadlinePassed=False)
 past = dict(entry, registrationStatus="CANCELLED", mode=None, partnerName=None, participationStatus="NOT_REQUIRED",
             participation=[], replacementNeeded=False, replacementSearch=False, shareContacts=False, paymentStatus=None,
             availableActions=[], cancellations=[dict(eventId="13579aaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa", tournamentId=42,
@@ -38,7 +38,7 @@ def mock(route):
     if (parsed.scheme, parsed.netloc) != ("https", "preview.invalid"):
         return route.abort()
     headers = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
-               "access-control-allow-methods": "GET,POST,OPTIONS"}
+               "access-control-allow-methods": "GET,POST,PUT,OPTIONS"}
     if request.method == "OPTIONS":
         return route.fulfill(status=204, headers=headers)
     path = parsed.path
@@ -52,6 +52,18 @@ def mock(route):
         assert request.headers.get("authorization") == "Bearer synthetic-access"
         seen.append(path)
         data = {"upcoming": [entry], "history": [past]}
+    elif path == "/players/tournaments/42/my-registration":
+        data = dict(registered=True, registrationId=175, cancellationVersion=1, status="CONFIRMED",
+                    partnerId=88, canReplacePartner=True, replacementNeeded=False, isDoubleRegistration=True)
+    elif path == "/api/tournaments/double/42/pair-cancellation":
+        data = dict(token="bbbb0000-bbbb-4bbb-bbbb-bbbbbbbbbbbb", legacy=False, late=True, canLeave=True,
+                    canReplace=True, freeUntil="2030-01-20T10:00:00-03:00", currency="ARS",
+                    obligation=35000, alreadyPaid=10000, remainingDue=25000, refundable=0,
+                    paymentInstructions="Synthetic instructions", organizerContact=None)
+    elif path == "/api/players/me/events/175/contact-visibility" and request.method == "PUT":
+        assert request.post_data_json == {"version": 1, "shareContacts": False}
+        entry["shareContacts"] = False
+        return route.fulfill(status=204, headers=headers)
     else:
         data = []
     route.fulfill(status=200, headers=headers, json=data)
@@ -73,7 +85,7 @@ try:
         expect(page.get_by_text("Оплачено", exact=True)).to_be_visible()
         expect(page.get_by_text("Нужна замена партнёра", exact=True)).to_be_visible()
         expect(page.get_by_text("Требуется ответ", exact=True)).to_be_visible()
-        expect(page.get_by_text("Доступные действия на сайте", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="Управлять регистрацией")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
         out = root / "cabinet-preview"
         out.mkdir(exist_ok=True)
@@ -82,15 +94,31 @@ try:
         expect(page.get_by_text("История отмен", exact=True)).to_be_visible()
         expect(page.get_by_text("Отмена участия", exact=True)).to_be_visible()
         expect(page.get_by_text("Оплачено", exact=True)).to_have_count(0)
-        expect(page.get_by_text("Доступные действия на сайте", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="Управлять регистрацией")).to_have_count(0)
         page.screenshot(path=str(out / "history.png"), full_page=True)
         page.get_by_role("tab", name="Предстоящие").click()
         expect(page.get_by_text("Оплачено", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Управлять регистрацией").click()
+        expect(page.get_by_role("button", name="Заменить партнёра")).to_be_visible()
+        page.get_by_role("button", name="Отменить всю пару").click()
+        expect(page.get_by_text("Итоговое обязательство пары", exact=True)).to_be_visible()
+        expect(page.get_by_text("Остаток к оплате", exact=True)).to_be_visible()
+        assert writes == ["/api/auth/login"]
+        page.get_by_text("Итоговое обязательство пары", exact=True).scroll_into_view_if_needed()
+        page.screenshot(path=str(out / "pair-cancellation.png"))
+        page.get_by_role("button", name="Закрыть", exact=True).click()
+        page.get_by_role("button", name="Видимость контактов: ✓").click()
+        expect(page.get_by_text("Скрыть мои контакты из списка поиска партнёра?", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Подтвердить", exact=True).click()
+        expect(page.get_by_text("Сервер подтвердил действие.", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Обновить кабинет", exact=True).click()
+        expect(page.get_by_text("Synthetic pair tournament", exact=True)).to_be_visible()
+        assert writes == ["/api/auth/login", "/api/players/me/events/175/contact-visibility"]
         page.get_by_role("button", name="ES", exact=True).click()
         expect(page.get_by_role("heading", name="Mis eventos")).to_be_visible()
-        assert seen and writes == ["/api/auth/login"], (seen, writes)
+        assert seen and writes == ["/api/auth/login", "/api/players/me/events/175/contact-visibility"], (seen, writes)
         assert not errors, errors
         browser.close()
-        print("PASS: mobile viewport, real exported interface, history/action isolation, localization, no booking writes")
+        print("PASS: mobile viewport, real exported interface, history/action isolation, localization, quote without mutation, explicit versioned visibility")
 finally:
     server.shutdown()

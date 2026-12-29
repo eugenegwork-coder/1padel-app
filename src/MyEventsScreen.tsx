@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth } from './AuthContext';
 import { AuthError } from './auth';
@@ -17,6 +17,8 @@ import { allowsIndividualCancellation, currentEventPriceFor, hasWebsiteActions, 
 import type { DashboardData, EventEntry } from './myEvents';
 import { openAppUrl, runtimeConfig } from './runtimeConfig';
 import CancelBookingPanel from './CancelBookingPanel';
+import EventManagementPanel from './EventManagementPanel';
+import { createEventManagement } from './eventManagement';
 
 export default function MyEventsScreen({ language, onBrowse }: { language: Language; onBrowse: () => void }) {
   const auth = useAuth();
@@ -30,6 +32,7 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
   const [linkError, setLinkError] = useState(false);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const owner = auth.profile?.id;
+  const manager = useMemo(() => createEventManagement(auth.client), [auth.client, owner]);
   // Даже до первого эффекта после смены профиля не показываем карточки прошлого аккаунта.
   const data = result?.owner === owner ? result?.data : null;
   useEffect(() => {
@@ -71,6 +74,7 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
             saved={savedPriceFor(entry, data.savedPrices)} currentPrice={history ? undefined : currentEventPriceFor(entry, data.legacyPrices)}
             onOpen={() => void open(runtimeConfig.apiBaseUrl + '/torneo/' + entry.event.id)}
             onManage={() => void open(dashboardUrl)}
+            management={!history && owner !== undefined ? <EventManagementPanel entry={entry} language={language} manager={manager} profileId={owner} searchPartners={auth.pairBooking.searchPartners} onRefresh={refresh} onSite={() => void open(dashboardUrl)} /> : null}
             cancellation={canCancel ? cancelling === key ? <CancelBookingPanel tournamentId={entry.event.id} booking={auth.booking} language={language}
               expectedCycle={{ registrationId: entry.registrationId, version: entry.version }} onClose={() => setCancelling(null)} onCancelled={refresh} />
               : <CancelLink language={language} onPress={() => setCancelling(key)} /> : null} />;
@@ -113,8 +117,8 @@ function LegacyCard({ item, language, saved, onOpen, cancellation }: { item: Reg
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return <View style={styles.factRow}><Text style={styles.label}>{label}</Text><Text style={styles.factValue}>{children}</Text></View>;
 }
-function OverviewCard({ entry, historical, language, saved, currentPrice, onOpen, onManage, cancellation }: {
-  entry: EventEntry; historical: boolean; language: Language; saved?: SavedCanchaPrice; currentPrice?: Registration['event']; onOpen: () => void; onManage: () => void; cancellation: React.ReactNode;
+function OverviewCard({ entry, historical, language, saved, currentPrice, onOpen, onManage, cancellation, management }: {
+  entry: EventEntry; historical: boolean; language: Language; saved?: SavedCanchaPrice; currentPrice?: Registration['event']; onOpen: () => void; onManage: () => void; cancellation: React.ReactNode; management: React.ReactNode;
 }) {
   const t = myEventsCopy[language], bt = bookingCopy[language], event = entry.event;
   const pending = !historical && entry.participation.some(request => request.availableActions.length > 0);
@@ -122,7 +126,6 @@ function OverviewCard({ entry, historical, language, saved, currentPrice, onOpen
   const cancelled = entry.registrationStatus === 'CANCELLED';
   const statusText = t[entry.registrationStatus] ?? entry.registrationStatus;
   const modeText = entry.mode === 'PAIR' ? t.pair : entry.mode === 'SOLO' ? t.solo : entry.mode === 'INDIVIDUAL' ? t.individual : null;
-  const websiteActions = entry.availableActions.filter(action => action !== 'WITHDRAW' || !allowsIndividualCancellation(entry, historical));
   return <View style={styles.card}>
     <View style={styles.badges}><Text style={[styles.status, wait && styles.wait, cancelled && styles.cancelled]}>{wait && entry.registrationStatus.startsWith('SOLO_') ? t.WAITLIST + ' · ' : ''}{statusText}</Text>
       {pending && <Text style={[styles.status, styles.wait]}>{t.answerNeeded}</Text>}</View>
@@ -157,12 +160,8 @@ function OverviewCard({ entry, historical, language, saved, currentPrice, onOpen
       !historical ? <Text style={styles.subtitle}>{bt.priceOnSite}</Text> : <View style={{ flex: 1 }} />}
       <SiteLink title={t.open} onPress={onOpen} /></View>
     {!historical && entry.cancellationDeadlinePassed && <Text style={styles.subtitle}>{t.deadlinePassed}</Text>}
-    {hasWebsiteActions(entry, historical) && <View style={styles.manage}>
-      {(websiteActions.length > 0 || pending) && <><Text style={styles.label}>{t.availableOnSite}</Text>
-        {websiteActions.map(action => <Text key={action} style={styles.subtitle}>• {t['act_' + action]}</Text>)}
-        {pending && <Text style={styles.subtitle}>• {t.act_participation}</Text>}</>}
-      <SiteLink title={t.manageSite} onPress={onManage} />
-    </View>}
+    {management}
+    {hasWebsiteActions(entry, historical) && <View style={styles.manage}><SiteLink title={t.manageSite} onPress={onManage} /></View>}
     {cancellation}
   </View>;
 }
