@@ -42,11 +42,11 @@ async function previewFetch(url, init = {}) {
   assert.equal(u.origin, expectedOrigin);
   assert(!u.username && !u.password && !u.hash);
   // Exact app API endpoints, no arbitrary URLs or redirects.
-  assert(/^\/(api\/(auth\/(login|me|refresh)|public\/tournaments\/\d+|players\/me\/(contact-status|tournaments|events)|tournaments\/\d+\/booking-prices)|players\/(booking-prices|tournaments\/\d+\/(my-registration|booking-review|booking-confirm|cancel|register)))$/.test(u.pathname));
+  assert(/^\/(api\/(auth\/(login|me|refresh)|public\/tournaments\/\d+|players\/me\/(contact-status|tournaments|events)|tournaments\/\d+\/booking-prices|tournaments\/double\/\d+\/register-solo)|players\/(booking-prices|tournaments\/\d+\/(my-registration|booking-review|booking-confirm|cancel|register)))$/.test(u.pathname));
   assert(!u.search);
   const method = init.method ?? 'GET';
   assert(['GET', 'POST'].includes(method));
-  if (method === 'POST' && /\/players\/tournaments\//.test(u.pathname)) writes.push(u.pathname.split('/').at(-1));
+  if (method === 'POST' && /(?:\/players\/tournaments\/|\/tournaments\/double\/)/.test(u.pathname)) writes.push(u.pathname.split('/').at(-1));
   const cfg = ['silent', 'show-error', 'max-time = 15', 'request = ' + JSON.stringify(method),
     'url = ' + JSON.stringify('http://127.0.0.1:8080' + u.pathname),
     'write-out = "\\n%{http_code}\\n%{content_type}"'];
@@ -82,19 +82,36 @@ assert(upcoming.some(row => row.event.id === fixtures.tournamentIds[0] && row.mo
 assert(upcoming.some(row => row.event.id === fixtures.tournamentIds[1] && row.mode === 'INDIVIDUAL'));
 const pair = upcoming.find(row => row.event.id === fixtures.tournamentIds[2]);
 assert(pair && pair.mode === 'PAIR' && pair.partnerName);
-const solo = upcoming.find(row => row.event.id === fixtures.tournamentIds[3]);
-assert(solo && solo.mode === 'SOLO' && solo.registrationStatus === 'SOLO_SEARCH');
 assert(past.some(row => row.event.id === fixtures.tournamentIds[5] && row.registrationStatus === 'CANCELLED'));
 assert(otherView.overview.upcoming.some(row => row.event.id === fixtures.tournamentIds[2]));
 assert(!otherView.overview.upcoming.some(row => row.registrationId === pair.registrationId));
 assert.deepEqual(emptyView.overview, { upcoming: [], history: [] });
 assert.equal(writes.length, 0);
-console.log('PASS: real JWT overview, event modes, partner, solo search, history, account isolation; no writes on read');
+console.log('PASS: real JWT overview, event modes, partner, history, account isolation; no writes on read');
 const reserveAccount = await account(2);
 const reserveView = await loadMyEvents(reserveAccount.auth);
 assert.equal(reserveView.source, 'overview');
 assert(reserveView.overview.upcoming.some(row => row.event.id === fixtures.tournamentIds[2] && row.registrationStatus === 'WAITLIST'));
 console.log('PASS: real pair reserve');
+// Create the SOLO_SEARCH test state via the real registration API, rather than assuming the original fixture status.
+const soloEvent = fixtures.tournamentIds[3];
+const soloSql = `BEGIN;
+DO $$ BEGIN
+ IF current_database() <> 'padel_ui_v2_preview' OR NOT EXISTS
+  (SELECT 1 FROM ui_preview.control WHERE instance_id = '${state.instance}') THEN RAISE EXCEPTION 'wrong preview database'; END IF;
+ UPDATE tournaments_db SET cupo_max=4, precio=35000 WHERE id=${soloEvent} AND nombre='Preview 3';
+ IF NOT FOUND THEN RAISE EXCEPTION 'wrong solo fixture'; END IF;
+END $$;
+COMMIT;`;
+command('docker', [...compose, 'exec', '-T', 'preview-db', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'preview', '-d', 'padel_ui_v2_preview'], soloSql);
+const soloResult = await empty.auth.registerSoloPair(soloEvent, 'SEARCH', false);
+assert.equal(soloResult.status, 'SOLO_SEARCH');
+const soloView = await loadMyEvents(empty.auth);
+assert.equal(soloView.source, 'overview');
+const solo = soloView.overview.upcoming.find(row => row.event.id === soloEvent);
+assert(solo && solo.mode === 'SOLO' && solo.registrationStatus === 'SOLO_SEARCH');
+assert(solo.availableActions.includes('CHANGE_CONTACT_VISIBILITY'));
+console.log('PASS: real solo search and server-authorized contact visibility');
 // Reuse only verified synthetic event 5 (its only preview registration is inactive).
 // Seed published price settings; this is NOT the production publishing operation.
 const eventId = fixtures.tournamentIds[5];
@@ -152,5 +169,5 @@ assert.equal(prior.availableActions.length, 0);
 assert.equal(matchesCancellationCycle(card, await first.booking.loadCancellation(eventId)), false);
 assert.equal(savedPriceFor(active, rejoined.savedPrices).price.finalAmount, 27900);
 assert.equal(savedPriceFor(prior, rejoined.savedPrices), undefined);
-assert.deepEqual(writes, ['booking-review', 'booking-confirm', 'cancel', 'booking-review', 'booking-confirm']);
+assert.deepEqual(writes, ['register-solo', 'booking-review', 'booking-confirm', 'cancel', 'booking-review', 'booking-confirm']);
 console.log('PASS: real Cancha receipt, cancellation and rejoin; old history stays separate and cannot cancel newer cycle');

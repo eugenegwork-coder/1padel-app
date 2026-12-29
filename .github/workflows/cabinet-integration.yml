@@ -42,6 +42,7 @@ jobs:
         run: |
           python3 automation/ui-preview/preview.py init --port 18116
           sed -i '/SPRING_PROFILES_ACTIVE: preview/a\      CANCHA_BOOKING_WEB_ENABLED: "true"' automation/ui-preview/compose.yml
+          sed -i '/SPRING_PROFILES_ACTIVE: preview/a\      APP_PAIR_TERMS_ENABLED: "true"' automation/ui-preview/compose.yml
           python3 automation/ui-preview/preview.py config
       - name: Build the pinned backend
         working-directory: backend
