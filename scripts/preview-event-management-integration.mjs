@@ -36,6 +36,9 @@ const docker = (...args) => command('docker', [...compose, ...args]);
 assert.equal(docker('exec', '-T', 'app', 'printenv', 'SPRING_PROFILES_ACTIVE').trim(), 'preview');
 import { parseEventOverview } from '../src/myEvents.ts';
 const writes = [];
+// Use the real server's 60/min greedy API bucket; the preceding cabinet smoke
+// consumes part of it. Pace requests like a human instead of disabling the guard.
+let lastRequest = 0;
 async function previewFetch(url, init = {}) {
   const u = new URL(url);
   assert.equal(u.origin, expectedOrigin);
@@ -46,6 +49,9 @@ async function previewFetch(url, init = {}) {
   const method = init.method ?? 'GET';
   assert(['GET', 'POST', 'PUT'].includes(method));
   if (method !== 'GET' && !u.pathname.includes('/auth/')) writes.push(u.pathname.split('/').at(-1));
+  const delay = Math.max(0, 1100 - (Date.now() - lastRequest));
+  if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+  lastRequest = Date.now();
   const cfg = ['silent', 'show-error', 'max-time = 15', 'request = ' + JSON.stringify(method),
     'url = ' + JSON.stringify('http://127.0.0.1:8080' + u.pathname),
     'write-out = "\\n%{http_code}\\n%{content_type}"'];
@@ -55,6 +61,7 @@ async function previewFetch(url, init = {}) {
   const match = result.match(/\n(\d{3})\n([^\n]*)$/);
   assert(match, 'Unexpected isolated HTTP response');
   const code = Number(match[1]), body = result.slice(0, match.index);
+  if (code >= 400) console.log('Isolated preview HTTP', method, u.pathname, code);
   return new Response([204, 205, 304].includes(code) ? null : body, { status: code, headers: { 'content-type': match[2] } });
 }
 async function account(index) {
@@ -76,6 +83,7 @@ async function current(account,eventId) {
 async function execute(account,row,action,candidate) {
   return account.manager.execute(await account.manager.review(row,action),candidate);
 }
+await new Promise(resolve => setTimeout(resolve, 2500));
 const first=await account(4), eventId=fixtures.tournamentIds[3];
 let row=await current(first,eventId);
 assert.equal(row.mode,'SOLO');assert.equal(row.registrationStatus,'SOLO_SEARCH');

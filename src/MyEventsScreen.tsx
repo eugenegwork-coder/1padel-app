@@ -74,7 +74,7 @@ export default function MyEventsScreen({ language, onBrowse }: { language: Langu
             saved={savedPriceFor(entry, data.savedPrices)} currentPrice={history ? undefined : currentEventPriceFor(entry, data.legacyPrices)}
             onOpen={() => void open(runtimeConfig.apiBaseUrl + '/torneo/' + entry.event.id)}
             onManage={() => void open(dashboardUrl)}
-            management={!history && owner !== undefined ? <EventManagementPanel entry={entry} language={language} manager={manager} profileId={owner} searchPartners={auth.pairBooking.searchPartners} onRefresh={refresh} onSite={() => void open(dashboardUrl)} /> : null}
+            management={!history && owner !== undefined ? <EventManagementPanel entry={entry} language={language} manager={manager} profileId={owner} searchPartners={auth.pairBooking.searchPartners} onRefresh={refresh} /> : null}
             cancellation={canCancel ? cancelling === key ? <CancelBookingPanel tournamentId={entry.event.id} booking={auth.booking} language={language}
               expectedCycle={{ registrationId: entry.registrationId, version: entry.version }} onClose={() => setCancelling(null)} onCancelled={refresh} />
               : <CancelLink language={language} onPress={() => setCancelling(key)} /> : null} />;

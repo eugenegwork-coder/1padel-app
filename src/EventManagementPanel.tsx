@@ -16,7 +16,7 @@ import { colors as c } from './theme';
 import { openAppUrl, runtimeConfig } from './runtimeConfig';
 
 type Props = { entry: EventEntry; language: Language; manager: ReturnType<typeof createEventManagement>; profileId: number;
-  searchPartners: (id: number, query: string) => Promise<PartnerCandidate[]>; onRefresh: () => void; onSite: () => void };
+  searchPartners: (id: number, query: string) => Promise<PartnerCandidate[]>; onRefresh: () => void };
 function Btn({ title, onPress, disabled = false, danger = false, primary = false }: { title: string; onPress: () => void; disabled?: boolean; danger?: boolean; primary?: boolean }) {
   return <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
     style={[s.button, primary && s.primary, danger && s.danger, disabled && { opacity: 0.45 }]}><Text style={[s.buttonText, primary && { color: c.white }, danger && { color: '#A13F31' }]}>{title}</Text></TouchableOpacity>;
@@ -37,7 +37,7 @@ function Quote({ quote, language }: { quote: PairCancellation; language: Languag
     {(quote.remainingDue ?? 0) > 0 && <Text selectable style={s.body}>{quote.paymentInstructions || quote.organizerContact || t.contactOrganizer}</Text>}
   </View>;
 }
-export default function EventManagementPanel({ entry, language, manager, profileId, searchPartners, onRefresh, onSite }: Props) {
+export default function EventManagementPanel({ entry, language, manager, profileId, searchPartners, onRefresh }: Props) {
   const t = managementCopy[language], p = pairCopy[language];
   const [open, setOpen] = useState(false), [checking, setChecking] = useState(false), [working, setWorking] = useState(false);
   const [extra, setExtra] = useState<ManagementAction[]>([]), [partnerError, setPartnerError] = useState(false), [error, setError] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export default function EventManagementPanel({ entry, language, manager, profile
   function showError(issue: unknown) {
     if (!alive.current) return;
     setError(issue instanceof AuthError && (issue.code === 'CHANGED' || issue.code === 'PAIR_TERMS_CHANGED' || issue.code === 'REVIEW_REQUIRED') ? t.changed :
-      issue instanceof AuthError && issue.code === 'UNCERTAIN' ? t.uncertain : issue instanceof PlayerRequestError && issue.detail ? issue.detail : t.error);
+      issue instanceof AuthError && issue.code === 'UNCERTAIN' ? t.uncertain : issue instanceof AuthError && issue.code === 'RATE_LIMIT' ? t.rateLimit : issue instanceof PlayerRequestError && issue.detail ? issue.detail : t.error);
   }
   async function expand() {
     setOpen(true); setChecking(true); setPartnerError(false); setError(null);
@@ -153,7 +153,6 @@ export default function EventManagementPanel({ entry, language, manager, profile
         {!checking && <Btn title={t.close} disabled={working} onPress={() => {setOpen(false); setExtra([]); setError(null);}}/>}
       </>}
       {error && <View><Text accessibilityRole="alert" style={s.warning}>{error}</Text><Btn title={t.refresh} disabled={working} onPress={onRefresh}/></View>}
-      {!done && <TouchableOpacity accessibilityRole="link" onPress={onSite} disabled={working} style={s.site}><Text style={s.buttonText}>{pairCopy[language].site} ↗</Text></TouchableOpacity>}
     </>}
   </View>;
 }
@@ -166,5 +165,4 @@ const s = StyleSheet.create({
   button: { minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: c.line, paddingHorizontal: 12, paddingVertical: 10, alignItems: 'center', justifyContent: 'center' },
   primary: { backgroundColor: c.green, borderColor: c.green }, danger: { borderColor: '#E4B5AE', backgroundColor: c.white }, buttonText: { color: c.green, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   input: { borderWidth: 1, borderColor: c.line, borderRadius: 10, padding: 12, minHeight: 44, color: c.ink, backgroundColor: c.white, fontSize: 14 },
-  site: { minHeight: 44, justifyContent: 'center' },
 });
