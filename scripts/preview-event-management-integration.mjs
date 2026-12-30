@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { createAuthClient } from '../src/auth.ts';
 import { createEventManagement } from '../src/eventManagement.ts';
 
-const revision = '944569e64a85d80c5efb32e76d14e885a8d16d6f';
+const revision = 'fd96f15ff607a35183369da0d39a85a01675390b';
 assert(process.argv[2], 'Pass the path of a fresh isolated backend checkout');
 const root = realpathSync(process.argv[2]);
 const runtime = resolve(root, 'automation/ui-preview/runtime');

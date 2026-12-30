@@ -1,19 +1,36 @@
 {
-  "cli": { "appVersionSource": "remote" },
+  "cli": {
+    "appVersionSource": "remote"
+  },
   "build": {
     "preview": {
       "distribution": "internal",
       "environment": "preview",
-      "env": { "EXPO_PUBLIC_DEVICE_PREVIEW": "1" }
+      "env": {
+        "EXPO_PUBLIC_DEVICE_PREVIEW": "1"
+      },
+      "android": {
+        "buildType": "apk"
+      }
     },
     "simulator": {
       "extends": "preview",
-      "ios": { "simulator": true }
+      "ios": {
+        "simulator": true
+      }
     },
     "testflight": {
       "extends": "preview",
       "distribution": "store",
       "autoIncrement": true
+    },
+    "play-internal": {
+      "extends": "preview",
+      "distribution": "store",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   }
 }

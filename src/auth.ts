@@ -21,10 +21,12 @@ export class AuthError extends Error {
 }
 export class PlayerRequestError extends AuthError {
   detail: string; needContact: boolean; needLevel: boolean;
+  fieldErrors: { field: string; code: string; message: string }[];
   constructor(value: unknown) {
     super('REJECTED');
     const data = record(value) ? value : {};
     this.detail = typeof data.message === 'string' ? data.message.slice(0, 600) : '';
+    this.fieldErrors = Array.isArray(data.fieldErrors) ? data.fieldErrors.filter((field): field is { field: string; code: string; message: string } => record(field) && text(field.field) && text(field.code) && text(field.message)) : [];
     this.needContact = data.needContact === true;
     this.needLevel = data.needLevel === true;
   }
@@ -132,7 +134,8 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
       // Без действующего токена сервер не отвечает 401, а редиректит /api/** на /login.
       if (response.type === 'opaqueredirect' || response.status === 0 || response.status >= 300 && response.status < 400) throw new AuthError('SESSION_EXPIRED');
       if (response.status === 429) throw new AuthError('RATE_LIMIT');
-      const isJson = response.headers.get('content-type')?.includes('application/json');
+      const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      const isJson = contentType === 'application/json' || contentType === 'application/problem+json';
       if (response.status === 204 && options.allowNoContent) return null;
       if (!response.ok) {
         if (options.eventAction && [404, 409].includes(response.status)) throw new AuthError('CHANGED');
@@ -143,7 +146,7 @@ export function createAuthClient({ baseUrl = 'https://1-padel.com', fetchImpl = 
         if (options.canchaMutation && response.status === 409) throw new AuthError('CHANGED');
         if (options.canchaMutation && response.status === 422) throw new AuthError('CANCHA_UNAVAILABLE');
         if (options.pairMutation && response.status === 409) throw new AuthError('PAIR_TERMS_CHANGED');
-        if (options.business && response.status === 400 && isJson) throw new PlayerRequestError(await response.json());
+        if (options.business && [400, 422].includes(response.status) && isJson) throw new PlayerRequestError(await response.json());
         if (options.business && response.status === 403) throw new AuthError('FORBIDDEN');
         if (response.status === 400) {
           const message = isJson ? '' : await response.text().catch(() => '');
