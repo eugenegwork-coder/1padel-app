@@ -9,6 +9,8 @@ import {
   BookingError, bookingQuote, cancellationDeadline, isPairAmericanoEvent, createPairBooking, buildPartnerPayload, pairRegulationUrl,
 } from './pairBooking';
 import type { PairSnapshot, PairReceipt, PartnerCandidate, LookingForPartnerEntry } from './pairBooking';
+import { hasLatinFieldError, invalidPartnerNames, latinName, playerNameCopy } from './playerNames';
+import { usePlayerNames } from './usePlayerNames';
 import { pairCopy } from './pairCopy';
 import { messages } from './copy';
 import { colors as c } from './theme';
@@ -21,6 +23,8 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   onClose: () => void; onMyEvents: () => void;
 }) {
   const t = pairCopy[language];
+  const latinEnabled = usePlayerNames();
+  const nameHint = playerNameCopy[language];
   const [snapshot, setSnapshot] = useState<PairSnapshot | null>(null);
   const [receipt, setReceipt] = useState<PairReceipt | null>(null);
   const [error, setError] = useState<AuthError | null>(null);
@@ -130,11 +134,12 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
   if (error?.code === 'REVIEW_REQUIRED') errorText = t.review;
   if (needContact) errorText = t.contactHint;
   if (needLevel) errorText = t.needLevel;
-  if (error instanceof PlayerRequestError && !needLevel && !needContact) errorText = error.detail || t.rejected;
+  if (error instanceof PlayerRequestError && !needLevel && !needContact) errorText = hasLatinFieldError(error) ? nameHint : error.detail || t.rejected;
 
   async function external(url: string) { try { await openAppUrl(url); } catch { setError(new AuthError('UNAVAILABLE')); } }
   function partnerPayload(): PartnerPayload | null {
-    return buildPartnerPayload(partnerTab, selected, { firstName, lastName, whatsapp, telegram: newTelegram });
+    const payload = buildPartnerPayload(partnerTab, selected, { firstName, lastName, whatsapp, telegram: newTelegram });
+    return payload && !invalidPartnerNames(payload, latinEnabled) ? payload : null;
   }
   function submitPartner() {
     const partner = partnerPayload();
@@ -197,8 +202,11 @@ export default function PairBookingScreen({ tournamentId, booking, language, pro
         </TouchableOpacity>)}
       </>}
       {partnerTab === 'new' && <>
-        <Text style={s.label}>{t.firstName}</Text><TextInput accessibilityLabel={t.firstName} value={firstName} onChangeText={value => { setFirstName(value); setSelected(null); setAccepted(false); searchNewPartnerField('firstName', value); }} editable={!busy} style={s.input} />
-        <Text style={s.label}>{t.lastName}</Text><TextInput accessibilityLabel={t.lastName} value={lastName} onChangeText={value => { setLastName(value); setSelected(null); setAccepted(false); searchNewPartnerField('lastName', value); }} editable={!busy} style={s.input} />
+        {latinEnabled && !selected && <Text style={s.hint}>{nameHint}</Text>}
+        <Text style={s.label}>{t.firstName}</Text><TextInput accessibilityLabel={t.firstName} value={firstName} onChangeText={value => { setFirstName(value); if (error instanceof PlayerRequestError && hasLatinFieldError(error)) setError(null); setSelected(null); setAccepted(false); searchNewPartnerField('firstName', value); }} editable={!busy} style={s.input} />
+        {!selected && ((latinEnabled && !latinName(firstName)) || error instanceof PlayerRequestError && hasLatinFieldError(error, 'nombre')) && <Text accessibilityRole="alert" style={s.error}>{nameHint}</Text>}
+        <Text style={s.label}>{t.lastName}</Text><TextInput accessibilityLabel={t.lastName} value={lastName} onChangeText={value => { setLastName(value); if (error instanceof PlayerRequestError && hasLatinFieldError(error)) setError(null); setSelected(null); setAccepted(false); searchNewPartnerField('lastName', value); }} editable={!busy} style={s.input} />
+        {!selected && ((latinEnabled && !latinName(lastName)) || error instanceof PlayerRequestError && hasLatinFieldError(error, 'apellido')) && <Text accessibilityRole="alert" style={s.error}>{nameHint}</Text>}
         <Text style={s.label}>{t.whatsapp}</Text><TextInput accessibilityLabel={t.whatsapp} keyboardType="phone-pad" value={whatsapp} onChangeText={value => { setWhatsapp(value); setSelected(null); setAccepted(false); searchNewPartnerField('whatsapp', value); }} editable={!busy} style={s.input} placeholder="+54…" />
         <Text style={s.label}>{t.telegramOptional}</Text><TextInput accessibilityLabel={t.telegramOptional} autoCapitalize="none" autoCorrect={false} value={newTelegram} onChangeText={value => { setNewTelegram(value); setSelected(null); setAccepted(false); searchNewPartnerField('telegram', value); }} editable={!busy} style={s.input} placeholder="@username" />
         {newPartnerSearchError && <Text style={s.error}>{t.searchError}</Text>}

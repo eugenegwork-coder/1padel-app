@@ -180,3 +180,13 @@ test('Cancha 409, 422 and 401 never replay confirmation; invalid token/version n
     assert.equal(f.calls.filter(call => call.url.endsWith('/cancel')).length, 0);
   }
 });
+
+test('Latin-name 422 problem JSON is a definite rejection in booking, add and replacement', async () => {
+  const issue = {code:'VALIDATION_ERROR',fieldErrors:[{field:'nombre',code:'NAME_LATIN',message:'Latin only'}]};
+  const f=fixture(() => new Response(JSON.stringify(issue),{status:422,headers:{'Content-Type':'application/problem+json;charset=UTF-8'}}));
+  await f.client.login(player.email,'test-only-password');
+  const guest={isExistingUser:false,nombre:'Иван',apellido:'Test',telefono:'+5491111111111'};
+  for(const request of [() => f.client.registerPair(42,guest),() => f.client.addPartner(42,guest),() => f.client.replaceEventPartner(42,8,{nombre:guest.nombre,apellido:guest.apellido,telefono:guest.telefono})]) {
+    await assert.rejects(request(), e => e.code==='REJECTED' && e.fieldErrors[0].code==='NAME_LATIN');
+  }
+});

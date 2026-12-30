@@ -48,6 +48,8 @@ def mock(route):
         data = {"accessToken": "synthetic-access", "refreshToken": "synthetic-refresh", "expiresIn": 60000}
     elif path == "/api/auth/me":
         data = {"id": 9, "email": "fixture@example.test", "nombreCompleto": "Synthetic player"}
+    elif path == "/api/public/player-name-policy":
+        data = {"latinNamesEnabled": True}
     elif path == "/api/players/me/events":
         assert request.headers.get("authorization") == "Bearer synthetic-access"
         seen.append(path)
@@ -100,6 +102,20 @@ try:
         expect(page.get_by_text("Оплачено", exact=True)).to_be_visible()
         page.get_by_role("button", name="Управлять регистрацией").click()
         expect(page.get_by_role("button", name="Заменить партнёра")).to_be_visible()
+        page.get_by_role("button", name="Заменить партнёра").click()
+        page.get_by_role("button", name="Новый игрок").click()
+        expect(page.get_by_text("Введите имя и фамилию латиницей.", exact=False)).to_be_visible()
+        page.get_by_label("Имя", exact=True).fill("Кирилл")
+        page.get_by_label("Фамилия", exact=True).fill("Peña")
+        page.get_by_label("WhatsApp", exact=True).fill("+5491100001234")
+        expect(page.get_by_role("alert").filter(has_text="Введите имя")).to_be_visible()
+        expect(page.get_by_role("button", name="Проверить и продолжить", exact=True)).to_be_disabled()
+        assert writes == ["/api/auth/login"]
+        page.screenshot(path=str(out / "latin-name-validation.png"))
+        page.get_by_label("Имя", exact=True).fill("José")
+        expect(page.get_by_label("Фамилия", exact=True)).to_have_value("Peña")
+        expect(page.get_by_role("button", name="Проверить и продолжить", exact=True)).to_be_enabled()
+        page.get_by_role("button", name="Закрыть", exact=True).click()
         page.get_by_role("button", name="Отменить всю пару").click()
         expect(page.get_by_text("Итоговое обязательство пары", exact=True)).to_be_visible()
         expect(page.get_by_text("Остаток к оплате", exact=True)).to_be_visible()

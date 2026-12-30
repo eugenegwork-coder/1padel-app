@@ -9,6 +9,8 @@ import { baseManagementActions, createEventManagement } from './eventManagement'
 import type { ManagementAction, ManagementReview, PairCancellation } from './eventManagement';
 import { buildPartnerPayload, pairRegulationUrl } from './pairBooking';
 import type { PartnerCandidate } from './pairBooking';
+import { hasLatinFieldError, invalidPartnerNames, latinName, playerNameCopy } from './playerNames';
+import { usePlayerNames } from './usePlayerNames';
 import { pairCopy } from './pairCopy';
 import { managementCopy } from './eventManagementCopy';
 import { formatCanchaAmount } from './canchaBooking';
@@ -40,6 +42,9 @@ function Quote({ quote, language }: { quote: PairCancellation; language: Languag
 export default function EventManagementPanel({ entry, language, manager, profileId, searchPartners, onRefresh }: Props) {
   const t = managementCopy[language], p = pairCopy[language];
   const [open, setOpen] = useState(false), [checking, setChecking] = useState(false), [working, setWorking] = useState(false);
+  const latinEnabled = usePlayerNames(open);
+  const nameHint = playerNameCopy[language];
+  const [nameError, setNameError] = useState<PlayerRequestError | null>(null);
   const [extra, setExtra] = useState<ManagementAction[]>([]), [partnerError, setPartnerError] = useState(false), [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<ManagementReview | null>(null);
   const [receipt, setReceipt] = useState<PairCancellation | null>(null), [done, setDone] = useState(false);
@@ -65,7 +70,7 @@ export default function EventManagementPanel({ entry, language, manager, profile
     catch { if (alive.current && sequence.current === token) setPartnerError(true); }
     finally { if (alive.current && sequence.current === token) setChecking(false); }
   }
-  function clearReview() { setReview(null); setCandidate(null); setSelected(null); setResults([]); setSearched(false); setQuery(''); setFirstName(''); setLastName(''); setWhatsapp(''); setTab('existing'); setError(null); }
+  function clearReview() { setReview(null); setCandidate(null); setSelected(null); setResults([]); setSearched(false); setQuery(''); setFirstName(''); setLastName(''); setWhatsapp(''); setTab('existing'); setError(null); setNameError(null); }
   async function prepare(action: ManagementAction) {
     if (running.current) return; running.current = true; setWorking(true); clearReview();
     try { const next = await manager.review(entry, action); if (alive.current) setReview(next); }
@@ -80,13 +85,17 @@ export default function EventManagementPanel({ entry, language, manager, profile
   }
   function reviewCandidate() {
     const next = buildPartnerPayload(tab, tab === 'existing' ? selected : null, { firstName, lastName, whatsapp, telegram: '' });
+    if (next && invalidPartnerNames(next, latinEnabled)) { setError(nameHint); return; }
     if (!next || next.nombre.length > 100 || next.apellido.length > 100 || !next.isExistingUser && (!/^[+0-9 ()-]{8,19}$/.test(next.telefono) || next.telefono.replace(/\D/g, '').length < 8)) { setError(t.candidateError); return; }
-    setError(null); setCandidate(next);
+    setError(null); setNameError(null); setCandidate(next);
   }
   async function submit() {
     if (!review || running.current) return; running.current = true; setWorking(true); setError(null);
     try { const result = await manager.execute(review, candidate ?? undefined); if (alive.current) { setReceipt(result); setDone(true); setReview(null); setCandidate(null); } }
-    catch (e) { showError(e); setReview(null); setCandidate(null); }
+    catch (e) {
+      if (alive.current && e instanceof PlayerRequestError && hasLatinFieldError(e)) { setNameError(e); setError(null); setCandidate(null); }
+      else { showError(e); setReview(null); setCandidate(null); }
+    }
     finally { running.current = false; if (alive.current) setWorking(false); }
   }
   function actionLabel(action: ManagementAction) {
@@ -124,12 +133,15 @@ export default function EventManagementPanel({ entry, language, manager, profile
             {searched && !results.length && <Text style={s.body}>{p.noResults}</Text>}
             {results.map(result => <Btn key={result.id} title={result.nombreCompleto + (selected?.id === result.id ? ' ✓' : '')} primary={selected?.id === result.id} disabled={working} onPress={() => setSelected(result)}/>)}
           </> : <>
-            <TextInput accessibilityLabel={p.firstName} placeholder={p.firstName} value={firstName} onChangeText={setFirstName} maxLength={100} style={s.input} editable={!working}/>
-            <TextInput accessibilityLabel={p.lastName} placeholder={p.lastName} value={lastName} onChangeText={setLastName} maxLength={100} style={s.input} editable={!working}/>
+            {latinEnabled && <Text style={s.muted}>{nameHint}</Text>}
+            <TextInput accessibilityLabel={p.firstName} placeholder={p.firstName} value={firstName} onChangeText={value => { setFirstName(value); setNameError(null); setError(null); }} maxLength={100} style={s.input} editable={!working}/>
+            {((latinEnabled && !latinName(firstName)) || nameError && hasLatinFieldError(nameError, 'nombre')) && <Text accessibilityRole="alert" style={s.warning}>{nameHint}</Text>}
+            <TextInput accessibilityLabel={p.lastName} placeholder={p.lastName} value={lastName} onChangeText={value => { setLastName(value); setNameError(null); setError(null); }} maxLength={100} style={s.input} editable={!working}/>
+            {((latinEnabled && !latinName(lastName)) || nameError && hasLatinFieldError(nameError, 'apellido')) && <Text accessibilityRole="alert" style={s.warning}>{nameHint}</Text>}
             <TextInput accessibilityLabel={p.whatsapp} placeholder="+54…" value={whatsapp} onChangeText={setWhatsapp} maxLength={19} keyboardType="phone-pad" style={s.input} editable={!working}/>
             <Text style={s.muted}>{p.requiredFields}</Text>
           </>}
-          <Btn title={t.next} disabled={working} onPress={reviewCandidate} primary/>
+          <Btn title={t.next} disabled={working || (tab === 'new' && latinEnabled && (!latinName(firstName) || !latinName(lastName)))} onPress={reviewCandidate} primary/>
         </>}
         {partnerFlow && candidate && <>
           <Line label={p.partner} value={candidate.nombre + ' ' + candidate.apellido}/>

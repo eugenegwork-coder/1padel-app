@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: UstinKO/padel-core-service
-          ref: 944569e64a85d80c5efb32e76d14e885a8d16d6f
+          ref: fd96f15ff607a35183369da0d39a85a01675390b
           path: backend
           persist-credentials: false
       - uses: actions/setup-node@v4
